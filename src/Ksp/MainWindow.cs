@@ -57,7 +57,10 @@ namespace LaserEdit
             float sw = Screen.width / sc, sh = Screen.height / sc;
             Rect.x = Mathf.Clamp(Rect.x, 0, Mathf.Max(0, sw - Width));
             Rect.y = Mathf.Clamp(Rect.y, 0, Mathf.Max(0, sh - 60));
-            Rect.height = 0; // GUILayout.Window fits the content (it never shrinks a rect that's too tall)
+            // GUILayout.Window fits the content but never shrinks a rect that's too tall, so the height is reset, only
+            // in the Layout pass: on other events (clicks, scrolling) the window is drawn with the rect it's given, and
+            // a zero height there made it flicker (0.1.2).
+            if (Event.current.type == EventType.Layout) Rect.height = 0;
             Rect = GUILayout.Window(0x1A5E7ED1, Rect, DrawWindow, GUIContent.none, Style.Skin.window, GUILayout.Width(Width));
             GUI.matrix = matrix;
             GUI.skin = null;

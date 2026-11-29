@@ -1,5 +1,9 @@
 # LaserEdit changelog
 
+## 0.1.2
+
+- Fixed the window flickering when clicked or scrolled.
+
 ## 0.1.1
 
 - The window follows KSP's UI scale setting, with larger text.
