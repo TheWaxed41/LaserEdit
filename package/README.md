@@ -1,7 +1,8 @@
-# LaserEdit 0.1.2
+# LaserEdit 0.2.0
 
-Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool, and
-whole-craft joint and tank settings. Craft information and LaserEdit's own procedural parts are on the way.
+Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
+whole-craft joint and tank settings, and craft information for any planet and altitude. LaserEdit's own procedural
+parts are on the way.
 
 LaserEdit replaces **Editor Extensions Redux** and **Precise Editor**: remove them (both change the move and rotate
 tools, and they'd fight).
@@ -14,8 +15,20 @@ Copy the `LaserEdit` folder into `GameData`. KSP 1.12.5. No other dependencies f
 
 The LaserEdit button in the editor's toolbar opens one window with three tabs.
 
-**Information**: delta-v, ISP, mass, TWR, drag, maximum speed, angular acceleration and the centres of mass, lift and
-thrust arrive in 0.2.0.
+**Information** (also in flight, from the toolbar there, for the active vessel):
+- *Conditions*: the planet (any, modded ones included), the altitude, and a speed for drag and control surfaces. In
+  flight, Here takes the vessel's planet, altitude and speed.
+- *Mass*: wet and dry.
+- *Stages*: delta-v, ISP and TWR "here" (the chosen planet and altitude) and in vacuum, and burn time. Stock's staging
+  simulation decides what burns when (turn on delta-v in KSP's settings); LaserEdit recalculates ISP and thrust for
+  the conditions, and TWR uses the chosen planet's gravity.
+- *Aerodynamics*: drag flying nose first at the chosen speed (stock drag model), the maximum speed in level flight
+  (thrust = drag) and climbing straight up (thrust = drag + weight) with the first stage's engines, and a graph.
+  Jets are assumed to get enough intake air.
+- *Maximum angular acceleration*: pitch, yaw and roll in the air (at the chosen speed) and in vacuum, from reaction
+  wheels, RCS and control surfaces (buttons switch each on and off), with a graph against speed.
+- *Centres*: mass, lift and thrust in metres from the root part (x right, y towards the nose, z down), and how far
+  lift and thrust are from the centre of mass.
 
 **Global**
 - *Snap*: the stock snap toggle (C) switches LaserEdit's snapping on and off too.

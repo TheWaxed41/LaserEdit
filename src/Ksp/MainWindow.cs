@@ -10,7 +10,7 @@ namespace LaserEdit
     /// The LaserEdit window (IMGUI): Information, Global settings and Part settings tabs. Number fields apply on Enter or
     /// when they lose focus; a field with text that isn't a number turns red and changes nothing.
     /// </summary>
-    internal sealed class MainWindow
+    internal sealed partial class MainWindow
     {
         const float Width = 470, LabelW = 130, FieldW = 70, TitleH = 30;
         const float HintW = Width - 32;            // full-width wrapped text (explicit widths keep IMGUI from overlapping rows)
@@ -75,10 +75,10 @@ namespace LaserEdit
             if (GUI.Button(new Rect(Width - 30, 7, 22, 20), "x", Style.Close)) { Visible = false; Blur(); }
 
             GUILayout.BeginHorizontal();
-            for (int i = 0; i < TabNames.Length; i++)
-                if (GUILayout.Button(TabNames[i], s.Tab == i ? Style.TabOn : Style.Tab, GUILayout.ExpandWidth(false)))
+            for (int i = 0; i < (FlightMode ? 1 : TabNames.Length); i++)
+                if (GUILayout.Button(TabNames[i], Tab == i ? Style.TabOn : Style.Tab, GUILayout.ExpandWidth(false)))
                 {
-                    if (s.Tab != i) { Blur(); s.Tab = i; s.Save(); scroll = Vector2.zero; contentH = 0; }
+                    if (s.Tab != i) { Blur(); s.Tab = i; s.Save(); scroll = Vector2.zero; contentH = 0; InfoDirty = true; }
                 }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
@@ -89,7 +89,7 @@ namespace LaserEdit
             float h = Mathf.Min(contentH > 0 ? contentH : 300, maxH);
             scroll = GUILayout.BeginScrollView(scroll, false, false, GUILayout.Height(h));
             GUILayout.BeginVertical(GUILayout.Width(Width - 40));
-            switch (s.Tab)
+            switch (Tab)
             {
                 case 0: InformationTab(); break;
                 case 1: GlobalTab(s); break;
@@ -101,17 +101,6 @@ namespace LaserEdit
             TrackFocus();
             if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(GUI.tooltip)) Tooltip(GUI.tooltip);
             GUI.DragWindow(new Rect(0, 0, Width - 34, TitleH));
-        }
-
-        // ---------------- Information ----------------
-
-        void InformationTab()
-        {
-            GUILayout.Label("Craft information", Style.Section);
-            GUILayout.Label("Delta-v and ISP per stage (in and out of the atmosphere), wet and dry mass, TWR, drag and its " +
-                "speed graph, maximum speed in level flight and straight up, angular acceleration (reaction wheels, RCS, " +
-                "control surfaces), and the centres of mass, lift and thrust, for any planet and altitude, arrive in " +
-                "LaserEdit 0.2.0.", Style.Hint, GUILayout.Width(HintW));
         }
 
         // ---------------- Global ----------------

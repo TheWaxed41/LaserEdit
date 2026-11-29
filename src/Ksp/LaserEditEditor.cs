@@ -37,7 +37,10 @@ namespace LaserEdit
             GameEvents.onPartActionUIShown.Add(OnPartActionShown);
             GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
             GameEvents.onEditorPartDeleted.Add(OnPartDeleted);
+            GameEvents.onEditorShipModified.Add(OnShipModified);
         }
+
+        void OnShipModified(ShipConstruct s) => window.InfoDirty = true;
 
         void Start()
         {
@@ -49,6 +52,8 @@ namespace LaserEdit
             GameEvents.onPartActionUIShown.Remove(OnPartActionShown);
             GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
             GameEvents.onEditorPartDeleted.Remove(OnPartDeleted);
+            GameEvents.onEditorShipModified.Remove(OnShipModified);
+            window.DisposeInfo();
             if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
             if (icon != null) Destroy(icon);
             Unlock();
@@ -93,6 +98,7 @@ namespace LaserEdit
                 && e.ship != null && e.ship.Contains(selected))
                 window.Target = selected;
             window.FlushTanks();
+            window.UpdateInfo();
             Hotkeys(e);
             Locks();
         }

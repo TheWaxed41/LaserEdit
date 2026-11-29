@@ -9,8 +9,8 @@ Built in phases (one version each):
 1. **0.1.0, editor tools**: the window (Information / Global / Part tabs), snapping, grid mode, unlimited offset,
    hotkeys, rigid attachment and autostruts for all parts, tank fill, typed positions and angles, the move/rotate tool
    location.
-2. The Information tab (delta-v, ISP, mass, TWR, drag, max speed, angular acceleration, centres of mass/lift/thrust),
-   in the editor and in flight.
+2. **0.2.0, the Information tab** (delta-v, ISP, mass, TWR, drag, max speed, angular acceleration, centres of
+   mass/lift/thrust), in the editor and in flight.
 3. Procedural wing, all-moving control surface and structural panel, with the blueprint editor.
 4. Procedural fuel and structural tanks.
 5. Curved wing, control surface and panel.
@@ -19,8 +19,8 @@ Built in phases (one version each):
 
 | Path | What |
 |---|---|
-| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill` |
-| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `MainWindow` (the IMGUI window), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
+| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes) |
+| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
 | `configs/` | ModuleManager patches and part configs (none yet) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
@@ -70,6 +70,29 @@ and `KSP.log` says so (`[LaserEdit]` lines).
 - **Input.** While the mouse is over the window the editor's clicks are locked; while a field has the keyboard, the
   editor's keys are (WASD would turn the selected part). Hotkeys don't fire then, nor when the stock snap key
   wouldn't (`EDITOR_SYM_SNAP_UI` locked).
+
+## The Information tab (`InfoCalc`)
+
+Stock models, at LaserEdit's own planet, altitude and speed rather than the part's live state:
+- **Stages**: stock's staging simulation (`ShipConstruct.vesselDeltaV` / `Vessel.VesselDeltaV`) decides what burns
+  when and the masses (`DeltaVStageInfo.deltaVCalcs`: active engines, start and end mass). Fuel flow doesn't depend on
+  ISP in KSP, so the masses hold; ISP and thrust are recalculated (`EngineModel`, after
+  `ModuleEngines.RequiredPropellantMass`/`ModifyFlow`: atmosphere ISP curve, `atmCurveIsp`, `velCurveIsp`, flow
+  multipliers `atmCurve`(ρ × 0.8163) and `velCurve`(Mach), `flowMultCap`, thrust limiter). Vacuum values are stock's.
+  The stock DV app's own situation (`DeltaVGlobals.DeltaVAppValues`) is left alone.
+- **Drag** (`FlightIntegrator.UpdateAerodynamics`): per part, q (kPa) × `DragCubes.AreaDrag` (after `SetDrag` with the
+  flow direction and Mach) × `DragCubeMultiplier` × `DragCurvePseudoReynolds`(ρv) × `DragMultiplier`; plus lifting
+  surfaces' own drag (`dragCurve` × `dragMachCurve` × `deflectionLiftCoeff` × q (Pa) × `LiftDragMultiplier`). In the
+  editor the drag cubes are first brought up to date as when a vessel loads (`ForceUpdate`, `SetDragWeights`,
+  `SetPartOcclusion`); in flight they're put back to the vessel's airflow afterwards. Sampled every 20 m/s and
+  interpolated for the maximum speeds (lowest speed where thrust − drag (− weight) ≤ 0) and the graph.
+- **Angular acceleration**: torque over the moment of inertia about the centre of mass (each part a point mass plus a
+  solid box of its mesh bounds). Wheels: Pitch/Yaw/RollTorque × authority. RCS: each nozzle's force (−up, or
+  −forward with `useZaxis`) × thrust limiter × ISP(p)/ISP(0), the smaller of the two directions. Control surfaces:
+  the change in lift (`ModuleLiftingSurface.GetLiftVector`'s formula) of `ctrlSurfaceArea` deflected by
+  `ctrlSurfaceRange` × authority about the surface's right axis, at its `CoLOffset`, for each axis it doesn't ignore.
+- **Centres**: stock `EditorMarker_CoL.FindCoL` (1° angle of attack, as the stock marker) and
+  `EditorMarker_CoT.FindCoT`; the centre of mass as `EditorMarker_CoM` (physicsless parts at their parent).
 
 ## References
 

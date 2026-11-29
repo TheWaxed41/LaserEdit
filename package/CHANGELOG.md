@@ -1,5 +1,20 @@
 # LaserEdit changelog
 
+## 0.2.0
+
+The Information tab, in the editor and (read-only, for the active vessel) in flight.
+- Conditions: any planet, an altitude, and a speed for drag and control surfaces. Shows the pressure, density,
+  gravity and speed of sound there.
+- Mass: wet and dry.
+- Stages: delta-v, ISP and TWR at the chosen planet and altitude and in vacuum, and burn time. Uses stock's staging
+  simulation, with ISP and thrust recalculated for the conditions; TWR uses the chosen planet's gravity.
+- Aerodynamics: drag flying nose first (stock drag cubes, wings' own drag), maximum speed in level flight and
+  climbing straight up (engines' speed and air-density curves included), and a graph of drag, thrust and
+  drag + weight against speed.
+- Maximum angular acceleration in pitch, yaw and roll, in the air at the chosen speed and in vacuum, from reaction
+  wheels, RCS and control surfaces (each can be switched off), with a graph against speed.
+- Centres of mass, lift and thrust from the root part, and the distances between them.
+
 ## 0.1.2
 
 - Fixed the window flickering when clicked or scrolled.

@@ -20,6 +20,10 @@ namespace LaserEdit
         public bool UnlimitedOffset;
         public bool CraftFrame;          // Part tab: values relative to the craft (root part) instead of the parent part
         public int Tab = 1;
+        // Information tab
+        public string InfoBody = "";      // empty: the home planet (or, in flight, where the vessel is)
+        public double InfoAltitude = 0, InfoSpeed = 100;
+        public bool InfoWheels = true, InfoRcs = false, InfoSurfaces = true, DragGraph, ControlGraph;
         public Vector2 WindowPos = new Vector2(-1, -1);
         public readonly Dictionary<HotkeyAction, Hotkey> Keys = Defaults();
 
@@ -87,6 +91,14 @@ namespace LaserEdit
                 s.UnlimitedOffset = Bool(n, "unlimitedOffset", s.UnlimitedOffset);
                 s.CraftFrame = Bool(n, "craftFrame", s.CraftFrame);
                 s.Tab = (int)Num(n, "tab", s.Tab, 0, 2);
+                if (n.HasValue("infoBody")) s.InfoBody = n.GetValue("infoBody");
+                s.InfoAltitude = Num(n, "infoAltitude", s.InfoAltitude, 0, 1e9);
+                s.InfoSpeed = Num(n, "infoSpeed", s.InfoSpeed, 0, 10000);
+                s.InfoWheels = Bool(n, "infoWheels", s.InfoWheels);
+                s.InfoRcs = Bool(n, "infoRcs", s.InfoRcs);
+                s.InfoSurfaces = Bool(n, "infoSurfaces", s.InfoSurfaces);
+                s.DragGraph = Bool(n, "dragGraph", s.DragGraph);
+                s.ControlGraph = Bool(n, "controlGraph", s.ControlGraph);
                 s.WindowPos = new Vector2((float)Num(n, "windowX", -1, -1, 100000), (float)Num(n, "windowY", -1, -1, 100000));
                 var keys = n.GetNode("HOTKEYS");
                 if (keys != null)
@@ -112,6 +124,14 @@ namespace LaserEdit
                 n.AddValue("unlimitedOffset", UnlimitedOffset);
                 n.AddValue("craftFrame", CraftFrame);
                 n.AddValue("tab", Tab);
+                n.AddValue("infoBody", InfoBody ?? "");
+                n.AddValue("infoAltitude", F(InfoAltitude));
+                n.AddValue("infoSpeed", F(InfoSpeed));
+                n.AddValue("infoWheels", InfoWheels);
+                n.AddValue("infoRcs", InfoRcs);
+                n.AddValue("infoSurfaces", InfoSurfaces);
+                n.AddValue("dragGraph", DragGraph);
+                n.AddValue("controlGraph", ControlGraph);
                 n.AddValue("windowX", F(WindowPos.x));
                 n.AddValue("windowY", F(WindowPos.y));
                 var keys = n.AddNode("HOTKEYS");
