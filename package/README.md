@@ -1,4 +1,4 @@
-# LaserEdit 0.3.1
+# LaserEdit 0.3.2
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -61,9 +61,10 @@ Construction). Attach them to the side of something, then right-click and choose
   it, drag it to move it. A dragged side keeps its angle; its neighbours stretch. Corners snap to the grid (size and
   on/off at the top right). The outline must stay convex; one side may be zero, for a triangle. Click empty space to
   pick nothing. Right-drag pans, the wheel zooms, Fit re-centres.
-- *Side view* (along the span, nose to the left, thickness exaggerated): drag a corner's box up or down to set its
-  thickness, or the root (bright) or tip (dim) outline to thicken that whole side. With a side picked, its boxes
-  move together.
+- *Lower view*: follows the pick. The root or tip section (nose to the left) for the root or tip side or a corner
+  on it, or the leading or trailing side seen square on (thickness along the span) for those sides. Drag a box up or
+  down for that corner's thickness, the outline for both corners. Thickness is exaggerated; the caption says how
+  much and the grid's step. The top view is shaded by thickness: lighter is thicker.
 - *Values*: the picked corner's position and thickness, or the picked side's edge profile (< none, round, sharp,
   wedge >) and width; the control surface's pivot line; the colours of the surface and the edges. Typed values apply
   on Enter.

@@ -102,6 +102,28 @@ namespace LaserEdit
             }
         }
 
+        /// <summary>A filled triangle (GUI units) with a colour per corner, blended across it.</summary>
+        public void Triangle(Vector2 a, Vector2 b, Vector2 c, Color ca, Color cb, Color cc)
+        {
+            a *= s; b *= s; c *= s;
+            float area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            if (Mathf.Abs(area) < 1e-4f) return;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x)))), x1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x))));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, Mathf.Min(b.y, c.y)))), y1 = Mathf.Min(h - 1, Mathf.CeilToInt(Mathf.Max(a.y, Mathf.Max(b.y, c.y))));
+            const float eps = -1e-4f;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    float px_ = x + 0.5f, py = y + 0.5f;
+                    float wa = ((b.x - px_) * (c.y - py) - (c.x - px_) * (b.y - py)) / area;
+                    float wb = ((c.x - px_) * (a.y - py) - (a.x - px_) * (c.y - py)) / area;
+                    float wc = 1 - wa - wb;
+                    if (wa < eps || wb < eps || wc < eps) continue;
+                    var col = ca * wa + cb * wb + cc * wc;
+                    Blend(x, y, col, 1);
+                }
+        }
+
         /// <summary>A square handle centred on p; selected ones get a white rim, hovered ones a thin one.</summary>
         public void Box(Vector2 p, float size, Color c, bool selected, bool hover = false)
         {

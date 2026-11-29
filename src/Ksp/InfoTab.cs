@@ -132,12 +132,12 @@ namespace LaserEdit
             else if (r.Stages.Count == 0) GUILayout.Label("No stages with engines and fuel.", Style.Hint, GUILayout.Width(HintW));
             if (r.DeltaVNote == null)
             {
-                float[] w = { 40, 96, 70, 70, 96, 52 };
-                Cells(w, Style.TableHead, "Stage", "Δv m/s", "ISP s", "TWR", "Mass t", "Burn");
+                var rows = new List<string[]> { new[] { "Stage", "Δv m/s", "ISP s", "TWR", "Mass t", "Burn" } };
                 foreach (var st in r.Stages)
-                    Cells(w, Style.Table, st.Number.ToString(), Pair(st.DvAtm, st.DvVac), Pair(st.IspAtm, st.IspVac),
-                        Pair(st.TwrAtm, st.TwrVac), Pair(st.StartMass, st.EndMass), Units.Time(st.BurnTime));
-                Cells(w, Style.TableHead, "Total", Pair(r.TotalDvAtm, r.TotalDvVac), "", "", Pair(r.WetMass, r.DryMass), "");
+                    rows.Add(new[] { st.Number.ToString(), Pair(st.DvAtm, st.DvVac), Pair(st.IspAtm, st.IspVac),
+                        Pair(st.TwrAtm, st.TwrVac), Pair(st.StartMass, st.EndMass), Units.Time(st.BurnTime) });
+                rows.Add(new[] { "Total", Pair(r.TotalDvAtm, r.TotalDvVac), "", "", Pair(r.WetMass, r.DryMass), "" });
+                CenteredTable(rows);
                 GUILayout.Label($"Δv, ISP and TWR: here / vacuum. \"Here\" is {body.displayName.LocalizeRemoveGender()} at {Units.Distance(r.Air.Altitude)}" +
                     (r.Air.HasAir ? "" : " (no air: same as vacuum)") + $"; TWR with its gravity ({Units.Num(r.Air.G)} m/s²). " +
                     $"Mass: at the stage's start / end; the total is wet / dry ({r.PartCount} parts).", Style.Hint, GUILayout.Width(HintW));
@@ -211,6 +211,31 @@ namespace LaserEdit
         {
             if (has) Cells(w, Style.Table, name, Units.Num(p.x), Units.Num(p.y), Units.Num(p.z));
             else Cells(w, Style.Table, name, "-", "-", "-");
+        }
+
+        /// <summary>A table whose columns are as wide as their widest text, values centred under their headings; the
+        /// first row and the last are headings (the last is the total).</summary>
+        static void CenteredTable(List<string[]> rows)
+        {
+            int n = rows[0].Length;
+            var w = new float[n];
+            for (int r = 0; r < rows.Count; r++)
+            {
+                bool head = r == 0 || r == rows.Count - 1;
+                for (int c = 0; c < n; c++)
+                {
+                    var style = c == 0 ? (head ? Style.TableHeadLeft : Style.TableLeft) : (head ? Style.TableHeadCenter : Style.TableCenter);
+                    w[c] = Mathf.Max(w[c], style.CalcSize(new GUIContent(rows[r][c])).x + 12);
+                }
+            }
+            for (int r = 0; r < rows.Count; r++)
+            {
+                bool head = r == 0 || r == rows.Count - 1;
+                GUILayout.BeginHorizontal();
+                for (int c = 0; c < n; c++)
+                    GUILayout.Label(rows[r][c], c == 0 ? (head ? Style.TableHeadLeft : Style.TableLeft) : (head ? Style.TableHeadCenter : Style.TableCenter), GUILayout.Width(w[c]));
+                GUILayout.EndHorizontal();
+            }
         }
 
         static void Cells(float[] widths, GUIStyle style, params string[] text)

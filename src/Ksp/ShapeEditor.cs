@@ -19,7 +19,8 @@ namespace LaserEdit
         const float Width = 620, ViewW = 340, TopH = 260, SideH = 130, PanelW = 236, LabelW = 70, FieldW = 62, TitleH = 30;
         static readonly Color Paper = new Color(0.19f, 0.37f, 0.62f, 1), GridLine = new Color(1f, 1f, 1f, 0.12f),
             Axis = new Color(1f, 1f, 1f, 0.4f), Ink = new Color(0.97f, 0.98f, 1f, 1), Dim = new Color(0.9f, 0.95f, 1f, 0.5f),
-            Handle = new Color(0.98f, 0.66f, 0.22f, 1), HandleDim = new Color(0.98f, 0.66f, 0.22f, 0.6f);
+            Handle = new Color(0.98f, 0.66f, 0.22f, 1), HandleDim = new Color(0.98f, 0.66f, 0.22f, 0.6f),
+            Thin = new Color(0.15f, 0.3f, 0.52f, 1), Thick = new Color(0.6f, 0.78f, 0.98f, 1);
 
         public bool Visible;
         public Rect Rect;
@@ -38,7 +39,8 @@ namespace LaserEdit
         Drag drag;
         Vector2 dragMouse;
         double dragCx, dragCy, dragX, dragY, dragZ;
-        int dragSign;
+        int dragSign, dragCorner;
+        float dragZs;
         WingShape dragStart;
 
         public bool TextFocused => fields.TextFocused;
@@ -128,12 +130,12 @@ namespace LaserEdit
             GUILayout.Label("Top", Style.Small);
             var top = GUILayoutUtility.GetRect(ViewW, TopH, GUILayout.Width(ViewW), GUILayout.Height(TopH));
             TopView(top);
-            float zx = SideZScale(SideH) / (float)scale;
-            GUILayout.Label(zx > 1.05f ? $"Side, along the span (thickness x{zx:0.#})" : "Side, along the span", Style.Small);
+            GUILayout.Label(ShadingLegend(), Style.Small);
+            GUILayout.Label(SideCaption(), Style.Small);
             var sideR = GUILayoutUtility.GetRect(ViewW, SideH, GUILayout.Width(ViewW), GUILayout.Height(SideH));
             SideView(sideR);
             GUILayout.Label("Top: click a corner or a side to pick it, drag to move it" + (target.Kind == WingKind.ControlSurface ? "; drag the pivot line's box" : "") +
-                ". Side: drag a box or the root or tip outline up and down for thickness. Right-drag pans, the wheel zooms.", Style.Hint, GUILayout.Width(ViewW));
+                ". Below: the picked side, or the root or tip through the picked corner; drag a box (one corner) or the outline (both) up and down for thickness. Right-drag pans, the wheel zooms.", Style.Hint, GUILayout.Width(ViewW));
             GUILayout.EndVertical();
             GUILayout.Space(10);
             GUILayout.BeginVertical(GUILayout.Width(PanelW));
@@ -164,15 +166,59 @@ namespace LaserEdit
         Vector2 Top(Rect r, double x, double y) => new Vector2(r.width / 2 + (float)((x - cx) * scale), r.height / 2 - (float)((y - cy) * scale));
         void FromTop(Rect r, Vector2 p, out double x, out double y) { x = cx + (p.x - r.width / 2) / scale; y = cy - (p.y - r.height / 2) / scale; }
 
+        // ---- The view below the top view: what it shows follows the pick ----
+        // Root or tip section (looking along the span, chord across, nose to the left) when the root or tip side, a
+        // corner on it, or nothing is picked; the leading or trailing side (thickness along the span, span across as
+        // in the top view) when one of those is picked.
+
+        /// <summary>The side the lower view shows: 3 root, 1 tip (sections) or 0 leading, 2 trailing (along the side).</summary>
+        int ViewSide => pick == Pick.Side ? index : pick == Pick.Corner ? (index == 0 || index == 3 ? 3 : 1) : 3;
+        bool SectionView => ViewSide == 1 || ViewSide == 3;
+
+        /// <summary>Thickness scale (pixels per metre): at least the top view's, more so the thickness fills about 60%.</summary>
         float SideZScale(float h)
         {
-            double maxT = 0;
-            for (int i = 0; i < WingShape.N; i++) maxT = Math.Max(maxT, work.T[i]);
-            // at least the chord scale; more so the thickness fills about 60% of the view
+            int k = ViewSide, j = (k + 1) % WingShape.N;
+            double maxT = Math.Max(work.T[k], work.T[j]);
             return (float)Math.Max(scale, Math.Min(0.6 * h / Math.Max(maxT, 0.01), scale * 50));
         }
 
-        Vector2 Side(Rect r, double y, double z, float zs) => new Vector2(r.width / 2 - (float)((y - cy) * scale), r.height / 2 - (float)(z * zs));
+        /// <summary>A point of the lower view: h the chord position y (sections) or the span position x (sides); z up.</summary>
+        Vector2 Side(Rect r, double h, double z, float zs)
+            => new Vector2(SectionView ? r.width / 2 - (float)((h - cy) * scale) : r.width / 2 + (float)((h - cx) * scale), r.height / 2 - (float)(z * zs));
+
+        /// <summary>Where corner i sits across the lower view.</summary>
+        double Across(int i) => SectionView ? work.Y[i] : work.X[i];
+
+        string SideCaption()
+        {
+            float zx = SideZScale(SideH) / (float)scale;
+            string what;
+            switch (ViewSide)
+            {
+                case 0: what = "Leading side, along the span"; break;
+                case 2: what = "Trailing side, along the span"; break;
+                case 1: what = "Tip section, nose to the left"; break;
+                default: what = "Root section, nose to the left"; break;
+            }
+            string grid = $"grid {Units.Num(ThicknessStep(SideZScale(SideH)))} m";
+            return what + (zx > 1.05f ? $" (thickness x{zx:0.#}, {grid})" : $" ({grid})");
+        }
+
+        /// <summary>A round thickness step at least 10 px apart.</summary>
+        static double ThicknessStep(float zs)
+        {
+            foreach (double st in new[] { 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5 })
+                if (st * zs >= 10) return st;
+            return 10;
+        }
+
+        double shadeMax;
+
+        string ShadingLegend()
+        {
+            return $"Shading: thickness, 0 (dark) to {Units.Num(shadeMax)} m (light)";
+        }
 
         static double Grid(double v) => Settings.Current.ShapeGrid ? Snap.Round(v, Settings.Current.ShapeGridSize) : v;
 
@@ -237,6 +283,7 @@ namespace LaserEdit
             if (ev.type != EventType.Repaint) return;
             var cv = topCanvas;
             cv.Begin(local.width, local.height, MainWindow.Scale, Paper);
+            Shade(cv, local);
             DrawGrid(cv, local);
             var o = Top(local, 0, 0);
             cv.Line(o + new Vector2(-6, 0), o + new Vector2(6, 0), Axis, 1); cv.Line(o + new Vector2(0, -6), o + new Vector2(0, 6), Axis, 1);
@@ -275,101 +322,164 @@ namespace LaserEdit
             var local = new Rect(0, 0, r.width, r.height);
             Vector2 m = ev.mousePosition - r.position;
             float zs = SideZScale(r.height);
+            int vk = ViewSide, vj = (vk + 1) % WingShape.N;
 
             if (ev.type == EventType.MouseDown && ev.button == 0 && local.Contains(m))
             {
                 int best = -1, bestSign = 1; float bestD = 9;
-                for (int i = 0; i < WingShape.N; i++)
+                foreach (int i in new[] { vk, vj })
                     foreach (var sgn in new[] { 1, -1 })
                     {
-                        float d = (Side(local, work.Y[i], sgn * work.T[i] / 2, zs) - m).magnitude - (pick == Pick.Corner && i == index ? 2 : 0);
+                        float d = (Side(local, Across(i), sgn * work.T[i] / 2, zs) - m).magnitude;
                         if (d < bestD) { bestD = d; best = i; bestSign = sgn; }
                     }
-                int outline = best < 0 ? HitOutline(local, m, zs, out bestSign) : -1;
-                if (best >= 0 && !(pick == Pick.Side && SideHas(index, best))) { Select(Pick.Corner, best); drag = Drag.Thickness; }
-                else if (best >= 0 || outline >= 0)
-                {
-                    if (outline >= 0) Select(Pick.Side, outline);
-                    drag = Drag.SideThickness;
-                }
+                bool outline = best < 0 && HitOutline(local, m, zs, out bestSign);
+                // A box moves its corner, the outline both corners; the pick (and so the view) stays as it is.
+                if (best >= 0) { drag = Drag.Thickness; dragCorner = best; }
+                else if (outline) drag = Drag.SideThickness;
                 if (drag == Drag.Thickness || drag == Drag.SideThickness)
                 {
                     dragStart = work.Clone();
                     dragSign = bestSign;
                     dragZ = (local.height / 2 - m.y) / zs;
+                    dragZs = zs;
                     ev.Use();
                 }
             }
             else if (ev.type == EventType.MouseDrag && (drag == Drag.Thickness || drag == Drag.SideThickness))
             {
-                // dragging the top away from the middle (or the bottom) makes it thicker, by twice the movement
-                double dz = dragSign * ((local.height / 2 - m.y) / zs - dragZ) * 2;
+                // dragging the top away from the middle (or the bottom) makes it thicker, by twice the movement;
+                // the scale is the one the drag started with, so the view doesn't rescale under the mouse
+                double dz = dragSign * ((local.height / 2 - m.y) / dragZs - dragZ) * 2;
                 var c = dragStart.Clone();
-                for (int i = 0; i < WingShape.N; i++)
-                {
-                    bool moves = drag == Drag.Thickness ? i == index : SideHas(index, i);
-                    if (moves) c.T[i] = Math.Max(WingShape.MinThickness, Math.Min(WingShape.MaxThickness, Snap.Round(dragStart.T[i] + dz, 0.01)));
-                }
+                foreach (int i in drag == Drag.Thickness ? new[] { dragCorner } : new[] { vk, vj })
+                    c.T[i] = Math.Max(WingShape.MinThickness, Math.Min(WingShape.MaxThickness, Snap.Round(dragStart.T[i] + dz, 0.01)));
                 Try(c, false);
                 ev.Use();
             }
             else if (ev.type == EventType.MouseUp && (drag == Drag.Thickness || drag == Drag.SideThickness)) { EndDrag(); ev.Use(); }
 
             if (ev.type != EventType.Repaint) return;
+            if (drag == Drag.Thickness || drag == Drag.SideThickness) zs = dragZs;
             var cv = sideCanvas;
             cv.Begin(local.width, local.height, MainWindow.Scale, Paper);
-            cv.HLine(local.height / 2, Axis);
-            bool rootPicked = pick == Pick.Side && index == 3, tipPicked = pick == Pick.Side && index == 1;
-            DrawSection(cv, local, zs, 1, tipPicked ? Handle : Dim);   // tip
-            DrawSection(cv, local, zs, 0, rootPicked ? Handle : Ink);  // root
-            if (target.Kind == WingKind.ControlSurface)
+            // grid: thickness steps across, the top view's grid along
+            double tz = ThicknessStep(zs);
+            for (double z = 0; z * zs <= local.height / 2; z += tz)
+            {
+                cv.HLine(local.height / 2 - (float)(z * zs), z == 0 ? Axis : GridLine);
+                if (z > 0) cv.HLine(local.height / 2 + (float)(z * zs), GridLine);
+            }
+            double step = Math.Max(0.001, Settings.Current.ShapeGridSize);
+            while (step * scale < 10) step *= 2;
+            double c0 = SectionView ? cy : cx, half = local.width / 2 / scale;
+            for (double h = Math.Floor((c0 - half) / step) * step; h <= c0 + half; h += step)
+                cv.VLine(Side(local, h, 0, zs).x, Math.Abs(h) < step / 2 ? Axis : GridLine);
+
+            bool sideTouched = drag == Drag.SideThickness || (drag == Drag.None && local.Contains(m) && HitOutline(local, m, zs, out _));
+            Color ink = pick == Pick.Side ? Handle : sideTouched ? Color.white : Ink;
+            if (SectionView) DrawSection(cv, local, zs, vk == 3 ? 0 : 1, ink);
+            else DrawAlongSide(cv, local, zs, vk, ink);
+            if (target.Kind == WingKind.ControlSurface && SectionView)
             {
                 var p = Side(local, work.PivotY, 0, zs);
                 cv.Line(p + new Vector2(-5, -5), p + new Vector2(5, 5), Handle, 1.5f); cv.Line(p + new Vector2(-5, 5), p + new Vector2(5, -5), Handle, 1.5f);
             }
-            for (int i = 0; i < WingShape.N; i++)
+            foreach (int i in new[] { vk, vj })
             {
-                bool on = pick == Pick.None || (pick == Pick.Corner && index == i) || (pick == Pick.Side && SideHas(index, i));
                 bool sel = pick == Pick.Corner && index == i;
-                cv.Box(Side(local, work.Y[i], work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
-                cv.Box(Side(local, work.Y[i], -work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
+                bool on = pick != Pick.Corner || sel;
+                cv.Box(Side(local, Across(i), work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
+                cv.Box(Side(local, Across(i), -work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
             }
             cv.Show(r);
         }
 
-        /// <summary>The root (side 3) or tip (side 1) outline under the mouse in the side view, and which face (+1 top, -1 bottom).</summary>
-        int HitOutline(Rect local, Vector2 m, float zs, out int sign)
+        /// <summary>The outline of the lower view under the mouse, and which face (+1 top, -1 bottom).</summary>
+        bool HitOutline(Rect local, Vector2 m, float zs, out int sign)
         {
             sign = 1;
-            int best = -1; float bestD = 6;
-            foreach (var (side, u) in new[] { (3, 0.0), (1, 1.0) })
+            float bestD = 6;
+            bool hit = false;
+            foreach (var seg in Outline(local, zs))
             {
-                var sec = WingMesh.Section(work, u, 40);
-                for (int i = 1; i < sec.Count; i++)
-                    for (int f = 1; f <= 2; f++)
-                    {
-                        double za = target.mirrored ? -sec[i - 1][3 - f] : sec[i - 1][f], zb = target.mirrored ? -sec[i][3 - f] : sec[i][f];
-                        float d = SegmentDistance(m, Side(local, sec[i - 1][0], za, zs), Side(local, sec[i][0], zb, zs));
-                        if (d < bestD) { bestD = d; best = side; sign = (za + zb) >= 0 ? 1 : -1; }
-                    }
+                float d = SegmentDistance(m, seg.Key, seg.Value);
+                if (d < bestD) { bestD = d; hit = true; sign = (seg.Key.y + seg.Value.y) / 2 <= local.height / 2 ? 1 : -1; }
             }
-            return best;
+            return hit;
+        }
+
+        /// <summary>The lower view's outline as line segments (top and bottom faces).</summary>
+        System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<Vector2, Vector2>> Outline(Rect local, float zs)
+        {
+            var list = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<Vector2, Vector2>>();
+            int vk = ViewSide, vj = (vk + 1) % WingShape.N;
+            if (SectionView)
+            {
+                var sec = WingMesh.Section(work, vk == 3 ? 0 : 1, 40);
+                bool flipZ = target.mirrored;
+                for (int i = 1; i < sec.Count; i++)
+                {
+                    var a = sec[i - 1]; var b = sec[i];
+                    double at = flipZ ? -a[2] : a[1], ab = flipZ ? -a[1] : a[2], bt = flipZ ? -b[2] : b[1], bb = flipZ ? -b[1] : b[2];
+                    list.Add(new System.Collections.Generic.KeyValuePair<Vector2, Vector2>(Side(local, a[0], at, zs), Side(local, b[0], bt, zs)));
+                    list.Add(new System.Collections.Generic.KeyValuePair<Vector2, Vector2>(Side(local, a[0], ab, zs), Side(local, b[0], bb, zs)));
+                }
+            }
+            else
+            {
+                foreach (int sgn in new[] { 1, -1 })
+                    list.Add(new System.Collections.Generic.KeyValuePair<Vector2, Vector2>(
+                        Side(local, work.X[vk], sgn * work.T[vk] / 2, zs), Side(local, work.X[vj], sgn * work.T[vj] / 2, zs)));
+            }
+            return list;
         }
 
         void DrawSection(Canvas cv, Rect local, float zs, double u, Color c)
         {
             var sec = WingMesh.Section(work, u, 40);
+            foreach (var seg in Outline(local, zs)) cv.Line(seg.Key, seg.Value, c, 1.5f);
             bool flipZ = target.mirrored;
-            for (int i = 1; i < sec.Count; i++)
-            {
-                var a = sec[i - 1]; var b = sec[i];
-                double at = flipZ ? -a[2] : a[1], ab = flipZ ? -a[1] : a[2], bt = flipZ ? -b[2] : b[1], bb = flipZ ? -b[1] : b[2];
-                cv.Line(Side(local, a[0], at, zs), Side(local, b[0], bt, zs), c, 1.5f);
-                cv.Line(Side(local, a[0], ab, zs), Side(local, b[0], bb, zs), c, 1.5f);
-            }
             var f = sec[0]; var l = sec[sec.Count - 1];
-            cv.Line(Side(local, f[0], f[1], zs), Side(local, f[0], f[2], zs), c, 1.5f);
-            cv.Line(Side(local, l[0], l[1], zs), Side(local, l[0], l[2], zs), c, 1.5f);
+            cv.Line(Side(local, f[0], flipZ ? -f[2] : f[1], zs), Side(local, f[0], flipZ ? -f[1] : f[2], zs), c, 1.5f);
+            cv.Line(Side(local, l[0], flipZ ? -l[2] : l[1], zs), Side(local, l[0], flipZ ? -l[1] : l[2], zs), c, 1.5f);
+        }
+
+        /// <summary>A leading or trailing side seen square on: its thickness from one corner to the other.</summary>
+        void DrawAlongSide(Canvas cv, Rect local, float zs, int k, Color c)
+        {
+            int j = (k + 1) % WingShape.N;
+            foreach (var seg in Outline(local, zs)) cv.Line(seg.Key, seg.Value, c, 1.5f);
+            foreach (int i in new[] { k, j })
+                cv.Line(Side(local, work.X[i], work.T[i] / 2, zs), Side(local, work.X[i], -work.T[i] / 2, zs), c, 1.5f);
+        }
+
+        /// <summary>The top view shaded by thickness (the real one: edges thin towards the outline).</summary>
+        void Shade(Canvas cv, Rect local)
+        {
+            const int n = 24;
+            var pts = new Vector2[n + 1, n + 1];
+            var th = new double[n + 1, n + 1];
+            double max = 0;
+            for (int a = 0; a <= n; a++)
+                for (int b = 0; b <= n; b++)
+                {
+                    double u = (double)a / n, v = (double)b / n;
+                    work.Point(u, v, out double x, out double y);
+                    work.Surface(x, y, work.Thickness(u, v), out double top, out double bottom);
+                    pts[a, b] = Top(local, x, y);
+                    th[a, b] = Math.Max(0, top - bottom);
+                    max = Math.Max(max, th[a, b]);
+                }
+            shadeMax = max;
+            if (max <= 0) return;
+            Color Ramp(double t) => Color.Lerp(Thin, Thick, (float)(t / max));
+            for (int a = 0; a < n; a++)
+                for (int b = 0; b < n; b++)
+                {
+                    cv.Triangle(pts[a, b], pts[a + 1, b], pts[a + 1, b + 1], Ramp(th[a, b]), Ramp(th[a + 1, b]), Ramp(th[a + 1, b + 1]));
+                    cv.Triangle(pts[a, b], pts[a + 1, b + 1], pts[a, b + 1], Ramp(th[a, b]), Ramp(th[a + 1, b + 1]), Ramp(th[a, b + 1]));
+                }
         }
 
         int HitCorner(Rect local, Vector2 m)

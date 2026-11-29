@@ -20,7 +20,7 @@ Built in phases (one version each):
 | Path | What |
 |---|---|
 | `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes), `TankMix` (a tank type's resources and capacity), `WingShape` (procedural outline, thickness, edges, validation, save format, lift/mass/cost/volume) and `WingMesh` (the mesh, collision hull and sections) |
-| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `Canvas` (software-drawn pictures for it), `TankTypes` (fuel types from config), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
+| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `Canvas` (software-drawn pictures for it), `ClickBlocker` (uGUI panels under the windows), `TankTypes` (fuel types from config), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
 | `configs/` | `TankTypes.cfg` (LASEREDIT_TANK_TYPE: the fuels), `Parts/` (the three procedural parts), `Patches/HideB9ProceduralWings.cfg` |
 | `assets/` | `Parts/empty.mu`, the empty model the procedural parts name (made by `tools/blender/empty_model.py`, committed) |
 | `package/` | Player README and CHANGELOG (shipped) |
@@ -122,7 +122,11 @@ Stock models, at LaserEdit's own planet, altitude and speed rather than the part
   `ModuleControlSurface` weights.
 - **Blueprint window** (`ShapeEditor`): IMGUI; each view is drawn in software into a texture (`Canvas`, anti-aliased
   lines) and shown with one `DrawTexture`. Rotated GUI textures (`GUIUtility.RotateAroundPivot`) were misplaced under
-  the UI-scale `GUI.matrix` and escaped the group's clipping. Every edit is
+  the UI-scale `GUI.matrix` and escaped the group's clipping. The top view is shaded by the real thickness (a 24x24
+  (u,v) grid of colour-blended triangles); the lower view shows one side: root/tip section or leading/trailing side.
+- **Click-through**: `EditorLogic`'s move/rotate pick events (`on_offsetSelect`, `on_rotateSelect`) check only
+  `EventSystem.IsPointerOverGameObject`, not input locks, so `ClickBlocker` puts transparent raycast-target uGUI
+  panels (own overlay canvas) under the IMGUI windows. Every edit is
   validated and applied live; a finished one is an undo step (`SetBackup`) and `onEditorShipModified`.
 
 ## References

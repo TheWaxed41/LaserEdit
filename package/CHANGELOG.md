@@ -1,5 +1,15 @@
 # LaserEdit changelog
 
+## 0.3.2
+
+- Shape window: the view under the top view follows what's picked. The root or tip section for the root or tip side
+  (or a corner on it), the leading or trailing side seen square on (thickness along the span) for those sides. Drag a
+  box for one corner, the outline for both; the view keeps its scale during a drag.
+- The top view is shaded by thickness (lighter is thicker, edges included); the lower view has a grid.
+- Clicks on LaserEdit's windows no longer pick or select the part behind them (in move and rotate mode the editor
+  picks parts without honouring input locks; invisible UI panels now sit under the windows).
+- Information tab: the stages table's columns fit their contents, values centred under their headings.
+
 ## 0.3.1
 
 - Shape window: lines are drawn inside the views (they were misplaced, or spilled out of the window, at UI scales

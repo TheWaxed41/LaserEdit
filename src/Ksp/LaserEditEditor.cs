@@ -21,6 +21,7 @@ namespace LaserEdit
         ApplicationLauncherButton button;
         Texture2D icon;
         bool hoverLocked, typingLocked;
+        readonly ClickBlocker blocker = new ClickBlocker();
         readonly Dictionary<string, KeyCode> keyCodes = new Dictionary<string, KeyCode>(StringComparer.OrdinalIgnoreCase);
 
         void Awake()
@@ -58,6 +59,7 @@ namespace LaserEdit
             window.DisposeInfo();
             shapes.Close();
             shapes.Dispose();
+            blocker.Destroy();
             if (ShapeEditor.Instance == shapes) ShapeEditor.Instance = null;
             if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
             if (icon != null) Destroy(icon);
@@ -107,6 +109,8 @@ namespace LaserEdit
             shapes.Tick();
             Hotkeys(e);
             Locks();
+            blocker.Cover(0, window.Rect, MainWindow.Scale, window.Visible);
+            blocker.Cover(1, shapes.Rect, MainWindow.Scale, shapes.Visible);
         }
 
         // ---------------- Hotkeys ----------------

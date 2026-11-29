@@ -14,6 +14,7 @@ namespace LaserEdit
         ApplicationLauncherButton button;
         Texture2D icon;
         bool typingLocked;
+        readonly ClickBlocker blocker = new ClickBlocker();
 
         void Awake()
         {
@@ -37,6 +38,7 @@ namespace LaserEdit
             if (icon != null) Destroy(icon);
             InputLockManager.RemoveControlLock(TypingLock);
             window.DisposeInfo();
+            blocker.Destroy();
             var s = Settings.Current;
             s.WindowPos = new Vector2(window.Rect.x, window.Rect.y);
             s.Save();
@@ -62,6 +64,7 @@ namespace LaserEdit
         void Update()
         {
             window.UpdateInfo();
+            blocker.Cover(0, window.Rect, MainWindow.Scale, window.Visible);
             // While one of the window's fields has the keyboard, keys don't fly the ship.
             bool typing = window.Visible && window.TextFocused;
             if (typing != typingLocked)

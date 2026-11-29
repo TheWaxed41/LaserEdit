@@ -15,7 +15,7 @@ namespace LaserEdit
             Bad = Hex(0xE5484D);
 
         static GUISkin skin;
-        public static GUIStyle Table, TableHead, TableLeft, TableHeadLeft, Link, AxisX, AxisY, AxisLeft, AxisRight;
+        public static GUIStyle TableCenter, TableHeadCenter, Table, TableHead, TableLeft, TableHeadLeft, Link, AxisX, AxisY, AxisLeft, AxisRight;
         public static GUIStyle Title, On, Center, Problem, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
 
         public static GUISkin Skin { get { if (skin == null) Build(); return skin; } }
@@ -96,6 +96,8 @@ namespace LaserEdit
             TableHead = new GUIStyle(Table) { fontStyle = FontStyle.Bold };
             Text(TableHead, Soft);
             TableHeadLeft = new GUIStyle(TableHead) { alignment = TextAnchor.MiddleLeft };
+            TableCenter = new GUIStyle(Table) { alignment = TextAnchor.MiddleCenter };
+            TableHeadCenter = new GUIStyle(TableHead) { alignment = TextAnchor.MiddleCenter };
             Link = new GUIStyle(s.label) { margin = new RectOffset(0, 2, 2, 2) };
             Text(Link, Ink); Link.hover.textColor = Accent;
             AxisY = new GUIStyle(s.label) { fontSize = 10, alignment = TextAnchor.MiddleRight, padding = new RectOffset(0, 2, 0, 0), margin = new RectOffset(0, 0, 0, 0) };
