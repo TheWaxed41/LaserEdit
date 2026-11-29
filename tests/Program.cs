@@ -352,8 +352,72 @@ static class Program
         Check(bad.Split(1).Count == 0, "zero ratios hold nothing");
     }
 
+    /// <summary>Every tank face points away from the axis (side) or up/down (ends); hull too when side-only lists.</summary>
+    static bool TankOutward(MeshData m, TankShape s, out string bad)
+    {
+        bad = null;
+        foreach (var (list, ends) in new[] { (m.Surface, false), (m.Edges, true) })
+            for (int i = 0; i < list.Count; i += 3)
+            {
+                var n = Normal(m, list[i], list[i + 1], list[i + 2]);
+                double len = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                if (len < 1e-12) continue;
+                double cx = 0, cy = 0, cz = 0;
+                for (int k = 0; k < 3; k++) { cx += m.Pos[3 * list[i + k]] / 3; cy += m.Pos[3 * list[i + k] + 1] / 3; cz += m.Pos[3 * list[i + k] + 2] / 3; }
+                double f = (cy + s.Height / 2) / s.Height;
+                s.Centre(Math.Max(0, Math.Min(1, f)), out double ax, out double ay, out double az);
+                double dot;
+                bool isEnd = ends || Math.Abs(n[1]) / len > 0.999 && (Math.Abs(cy - s.Height / 2) < 1e-9 || Math.Abs(cy + s.Height / 2) < 1e-9);
+                if (isEnd) dot = n[1] * (cy > 0 ? 1 : -1);
+                else dot = n[0] * (cx - ax) + n[2] * (cz - az);
+                if (!(dot > 0)) { bad = $"face {i / 3} ({(isEnd ? "end" : "side")}) at y {cy:0.###}"; return false; }
+            }
+        return true;
+    }
+
+    static void TankShapeTests()
+    {
+        var s = TankShape.Default();
+        Check(s.Problem() == null, "default tank is valid: " + s.Problem());
+        double cyl = Math.PI * 0.625 * 0.625 * 1.875;
+        Check(Math.Abs(s.Volume() / cyl - 1) < 0.005, $"cylinder volume {s.Volume():0.0000} vs {cyl:0.0000}");
+        Check(Near(s.SurfaceDistance(0.5, 0), 0.625, 1e-9) && Math.Abs(s.SurfaceDistance(0.5, 1.0) - 0.625) < 0.003, "surface distance on a cylinder");
+        Check(TankShape.NodeSize(s.Bottom) == 1, "1.25 m: node size 1");
+
+        var r = s.Clone();
+        r.Bottom.Type = r.Top.Type = TankSection.Rectangle;
+        r.Bottom.Width = r.Top.Width = 2; r.Bottom.Depth = r.Top.Depth = 1; r.Bottom.Corner = r.Top.Corner = 0.1;
+        double box = (2 * 1 - (4 - Math.PI) * 0.01) * r.Height;
+        Check(r.Problem() == null && Math.Abs(r.Volume() / box - 1) < 0.002, $"rounded box volume {r.Volume():0.0000} vs {box:0.0000}");
+        Check(Near(r.SurfaceDistance(0.3, 0), 1, 1e-9) && Near(r.SurfaceDistance(0.3, Math.PI / 2), 0.5, 1e-9), "box surface distances");
+
+        var c = s.Clone();
+        c.Points.Add(new[] { 0.6, 1.0 }); c.Points.Add(new[] { 1.4, 0.8 });
+        Check(c.Problem() == null, "curved tank valid: " + c.Problem());
+        Check(Near(c.HalfWidthAt(0.6), 1.0) && Near(c.HalfWidthAt(1.4), 0.8) && Near(c.HalfWidthAt(0), 0.625) && Near(c.HalfWidthAt(1.875), 0.625), "the curve passes through its points and ends");
+        Check(c.Volume() > s.Volume(), "a bulge adds volume");
+
+        var o = c.Clone(); o.OffsetX = 0.4; o.OffsetZ = -0.3; o.Top.Type = TankSection.Rectangle; o.Top.Width = 1; o.Top.Depth = 0.6; o.Top.Corner = 0.05;
+        Check(o.Problem() == null, "adapter with offset valid: " + o.Problem());
+        foreach (var shape in new[] { s, r, c, o })
+        {
+            Check(TankOutward(TankMesh.Build(shape), shape, out string why), "tank mesh faces outward: " + why);
+            Check(TankOutward(TankMesh.Hull(shape), shape, out string why2), "tank hull faces outward: " + why2);
+            Check(TankShape.TryParse(shape.Serialize(), out var back) && back.Serialize() == shape.Serialize(), "tank save round trip");
+        }
+
+        var bad = s.Clone(); bad.Height = 0; Check(bad.Problem() != null, "zero height refused");
+        bad = s.Clone(); bad.Top.Radius = 0; Check(bad.Problem() != null, "zero radius refused");
+        bad = r.Clone(); bad.Bottom.Corner = 0; Check(bad.Problem() != null, "zero corner refused");
+        bad = s.Clone(); bad.Points.Add(new[] { 1.0, 0.5 }); bad.Points.Add(new[] { 0.5, 0.5 }); Check(bad.Problem() != null, "points out of order refused");
+        bad = s.Clone(); bad.Points.Add(new[] { 2.0, 0.5 }); Check(bad.Problem() != null, "point above the top refused");
+        bad = s.Clone(); bad.Points.Add(new[] { 0.9, 0.01 }); bad.Top.Radius = 3; Check(bad.Problem() != null, "curve through the axis refused");
+        Check(!TankShape.TryParse("1;R,1", out _) && !TankShape.TryParse("x;R,1;R,1;0,0", out _), "bad tank text refused");
+    }
+
     static int Main()
     {
+        TankShapeTests();
         SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests(); TankMixTests();
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;

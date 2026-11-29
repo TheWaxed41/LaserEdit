@@ -18,6 +18,7 @@ namespace LaserEdit
 
         MainWindow window;
         ShapeEditor shapes;
+        TankEditor tanks;
         ApplicationLauncherButton button;
         Texture2D icon;
         bool hoverLocked, typingLocked;
@@ -36,6 +37,7 @@ namespace LaserEdit
             }
             window = new MainWindow();
             shapes = ShapeEditor.Instance = new ShapeEditor();
+            tanks = TankEditor.Instance = new TankEditor();
             gameObject.AddComponent<GizmoHook>();
             GameEvents.onPartActionUIShown.Add(OnPartActionShown);
             GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
@@ -61,6 +63,9 @@ namespace LaserEdit
             shapes.Dispose();
             blocker.Destroy();
             if (ShapeEditor.Instance == shapes) ShapeEditor.Instance = null;
+            tanks.Close();
+            tanks.Dispose();
+            if (TankEditor.Instance == tanks) TankEditor.Instance = null;
             if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
             if (icon != null) Destroy(icon);
             Unlock();
@@ -107,17 +112,19 @@ namespace LaserEdit
             window.FlushTanks();
             window.UpdateInfo();
             shapes.Tick();
+            tanks.Tick();
             Hotkeys(e);
             Locks();
             blocker.Cover(0, window.Rect, MainWindow.Scale, window.Visible);
             blocker.Cover(1, shapes.Rect, MainWindow.Scale, shapes.Visible);
+            blocker.Cover(2, tanks.Rect, MainWindow.Scale, tanks.Visible);
         }
 
         // ---------------- Hotkeys ----------------
 
         void Hotkeys(EditorLogic e)
         {
-            if (window.Capturing != null || window.TextFocused || shapes.TextFocused) return;
+            if (window.Capturing != null || window.TextFocused || shapes.TextFocused || tanks.TextFocused) return;
             // Like the stock snap key: not while a text field (ship name, a robotics window) has the keyboard or the editor is locked.
             if (!InputLockManager.IsUnlocked(ControlTypes.EDITOR_SYM_SNAP_UI)) return;
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -190,14 +197,14 @@ namespace LaserEdit
         void Locks()
         {
             var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            bool over = window.Contains(mouse) || shapes.Contains(mouse) || shapes.Dragging;
+            bool over = window.Contains(mouse) || shapes.Contains(mouse) || shapes.Dragging || tanks.Contains(mouse) || tanks.Dragging;
             if (over != hoverLocked)
             {
                 hoverLocked = over;
                 if (over) InputLockManager.SetControlLock(ControlTypes.EDITOR_LOCK | ControlTypes.EDITOR_ICON_PICK | ControlTypes.EDITOR_PAD_PICK_PLACE, HoverLock);
                 else InputLockManager.RemoveControlLock(HoverLock);
             }
-            bool typing = (window.Visible && (window.TextFocused || window.Capturing != null)) || (shapes.Visible && shapes.TextFocused);
+            bool typing = (window.Visible && (window.TextFocused || window.Capturing != null)) || (shapes.Visible && shapes.TextFocused) || (tanks.Visible && tanks.TextFocused);
             if (typing != typingLocked)
             {
                 typingLocked = typing;
@@ -218,9 +225,10 @@ namespace LaserEdit
         {
             var ev = Event.current;
             // A click outside both windows takes the keyboard away from their fields (which applies what was typed).
-            if (ev.type == EventType.MouseDown && !window.Contains(ev.mousePosition) && !shapes.Contains(ev.mousePosition) && (window.TextFocused || shapes.TextFocused))
+            if (ev.type == EventType.MouseDown && !window.Contains(ev.mousePosition) && !shapes.Contains(ev.mousePosition) && !tanks.Contains(ev.mousePosition) && (window.TextFocused || shapes.TextFocused || tanks.TextFocused))
                 window.Blur();
             shapes.Draw();
+            tanks.Draw();
             if (!window.Visible) return;
             window.CaptureKey(ev);
             window.Draw();

@@ -1,4 +1,4 @@
-# LaserEdit 0.3.2
+# LaserEdit 0.4.0
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -73,6 +73,20 @@ Construction). Attach them to the side of something, then right-click and choose
   `TankTypes.cfg`).
 - Edges lie inside the outline you draw. Lift and mass match stock wings of the same area; thicker is heavier.
 - Symmetry counterparts follow; each finished change is one undo step.
+
+### Procedural tanks
+
+The **Procedural Tank** (Fuel tanks, Basic Rocketry) and the **Procedural Structural Tank** (Structural, General
+Construction): right-click, **Edit shape**.
+- *Top view* (looking down the tank): the picked end's boxes: its radius, or a rectangle's width, depth and corner
+  radius; for the top end, its centre (drag it to shift the top sideways). Click the other end's outline to pick it.
+- *Side view*: drag the bottom's and the top's width boxes, the top's centre (up and down: height; sideways: offset)
+  and the curve points. The side passes through the points (up to two: *Add a point* in the values column).
+- Each end is round or a rectangle with rounded corners (`< Round >` in the values column), so one tank can be an
+  adapter. Nothing can be zero.
+- Fuel: the same list as the wing's, in the part menu (LF + Ox to start). Capacity and tank mass like stock tanks of
+  the same volume; the structural tank holds nothing and weighs like stock structural fuselages of the same area.
+- Parts on the ends move with them as the tank changes; parts on the side stay on the surface.
 
 With B9 Procedural Wings installed, its parts are hidden from the part list (craft that use them still load).
 Textures from Textures Unlimited (the sets B9's wings use) are coming in a later version.

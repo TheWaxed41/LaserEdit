@@ -1,5 +1,16 @@
 # LaserEdit changelog
 
+## 0.4.0
+
+Procedural tanks (phase 4), by Bobleft Aerospace & Co.:
+- Procedural Tank (Basic Rocketry) and Procedural Structural Tank (General Construction).
+- Each end round or a rectangle (width, depth, corner radius); height; the top can be offset sideways; up to two
+  points the side curves through. Shape window with a top and a side view, grid snapping and typed values.
+- Fuel from the same list as wings (part menu); stock-like capacity, tank mass and cost by volume; structural tanks
+  by outside area.
+- Stack nodes follow the ends and take their size; attached parts move with the ends, surface-attached parts stay on
+  the side.
+
 ## 0.3.2
 
 - Shape window: the view under the top view follows what's picked. The root or tip section for the root or tip side

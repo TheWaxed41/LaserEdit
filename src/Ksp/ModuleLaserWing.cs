@@ -244,13 +244,13 @@ namespace LaserEdit
             }
         }
 
-        static T Get<T>(GameObject go) where T : Component
+        internal static T Get<T>(GameObject go) where T : Component
         {
             var c = go.GetComponent<T>();
             return c != null ? c : go.AddComponent<T>();
         }
 
-        static Transform Child(Transform parent, string name, Vector3 localPos)
+        internal static Transform Child(Transform parent, string name, Vector3 localPos)
         {
             var t = parent.Find(name);
             if (t == null)
@@ -264,7 +264,7 @@ namespace LaserEdit
             return t;
         }
 
-        static void Fill(Mesh m, MeshData d, bool render)
+        internal static void Fill(Mesh m, MeshData d, bool render)
         {
             int n = d.VertexCount;
             var v = new Vector3[n];
@@ -334,45 +334,8 @@ namespace LaserEdit
         /// tank kept at the fill it had.</summary>
         void UpdateResources()
         {
-            var tank = Tank;
-            if (tank == null && Kind == WingKind.Wing && TankTypes.Get(tankType) == null) return; // unknown type: leave the tanks alone
-            var want = new Dictionary<string, double>();
-            if (tank != null) foreach (var r in tank.Split(Shape.Volume())) want[r.Key] = r.Value;
-            bool changed = false;
-            var names = new HashSet<string>(TankTypes.Resources);
-            foreach (var r in part.Resources) if (TankTypes.Resources.Contains(r.resourceName)) names.Add(r.resourceName);
-            foreach (var name in names)
-            {
-                var r = part.Resources.Get(name);
-                if (!want.TryGetValue(name, out double max) || max <= 0)
-                {
-                    if (r != null) { part.Resources.Remove(r); changed = true; }
-                    continue;
-                }
-                if (r == null)
-                {
-                    if (PartResourceLibrary.Instance?.GetDefinition(name) == null) continue;
-                    var node = new ConfigNode("RESOURCE");
-                    node.AddValue("name", name);
-                    node.AddValue("amount", max.ToString(CultureInfo.InvariantCulture));
-                    node.AddValue("maxAmount", max.ToString(CultureInfo.InvariantCulture));
-                    part.AddResource(node);
-                    changed = true;
-                }
-                else if (Math.Abs(r.maxAmount - max) > 1e-6)
-                {
-                    double frac = r.maxAmount > 0 ? r.amount / r.maxAmount : 1;
-                    r.maxAmount = max;
-                    r.amount = max * frac;
-                    changed = true;
-                }
-            }
-            if (changed)
-            {
-                part.ResetSimulationResources();
-                GameEvents.onPartResourceListChange.Fire(part);
-                MonoUtilities.RefreshPartContextWindow(part);
-            }
+            if (Kind == WingKind.Wing && TankTypes.Get(tankType) == null) return; // unknown type: leave the tanks alone
+            TankResources.Apply(part, Tank, Shape.Volume());
         }
 
         public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
@@ -443,9 +406,9 @@ namespace LaserEdit
 
         // ---------------- Helpers ----------------
 
-        static string ColorText(Color c) => string.Format(CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", c.r, c.g, c.b);
+        internal static string ColorText(Color c) => string.Format(CultureInfo.InvariantCulture, "{0:0.###},{1:0.###},{2:0.###}", c.r, c.g, c.b);
 
-        static Color ParseColor(string s, Color fallback)
+        internal static Color ParseColor(string s, Color fallback)
         {
             if (string.IsNullOrEmpty(s)) return fallback;
             var p = s.Split(',');

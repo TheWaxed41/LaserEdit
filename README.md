@@ -12,16 +12,16 @@ Built in phases (one version each):
 2. **0.2.0, the Information tab** (delta-v, ISP, mass, TWR, drag, max speed, angular acceleration, centres of
    mass/lift/thrust), in the editor and in flight.
 3. **0.3.0, procedural wing, all-moving control surface and structural panel**, with the blueprint editor.
-4. Procedural fuel and structural tanks.
+4. **0.4.0, procedural fuel and structural tanks**, with their own shape window.
 5. Curved wing, control surface and panel.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes), `TankMix` (a tank type's resources and capacity), `WingShape` (procedural outline, thickness, edges, validation, save format, lift/mass/cost/volume) and `WingMesh` (the mesh, collision hull and sections) |
-| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `Canvas` (software-drawn pictures for it), `ClickBlocker` (uGUI panels under the windows), `TankTypes` (fuel types from config), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
-| `configs/` | `TankTypes.cfg` (LASEREDIT_TANK_TYPE: the fuels), `Parts/` (the three procedural parts), `Patches/HideB9ProceduralWings.cfg` |
+| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes), `TankMix` (a tank type's resources and capacity), `TankShape` + `TankMesh` (procedural tank: ends, curve, offset, volume, area, mesh, hull, save format), `WingShape` (procedural outline, thickness, edges, validation, save format, lift/mass/cost/volume) and `WingMesh` (the mesh, collision hull and sections) |
+| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `Canvas` (software-drawn pictures for it), `ClickBlocker` (uGUI panels under the windows), `TankTypes` (fuel types from config), `TankResources` (sizing a part's tanks), `ModuleLaserTank` + `TankEditor` (the procedural tanks and their window), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
+| `configs/` | `TankTypes.cfg` (LASEREDIT_TANK_TYPE: the fuels), `Parts/` (the five procedural parts), `Patches/HideB9ProceduralWings.cfg` |
 | `assets/` | `Parts/empty.mu`, the empty model the procedural parts name (made by `tools/blender/empty_model.py`, committed) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
@@ -128,6 +128,24 @@ Stock models, at LaserEdit's own planet, altitude and speed rather than the part
   `EventSystem.IsPointerOverGameObject`, not input locks, so `ClickBlocker` puts transparent raycast-target uGUI
   panels (own overlay canvas) under the IMGUI windows. Every edit is
   validated and applied live; a finished one is an undo step (`SetBackup`) and `onEditorShipModified`.
+
+## Procedural tanks (`ModuleLaserTank`, `TankShape`, `TankMesh`, `TankEditor`)
+
+- **Shape**: part space y up the axis, bottom centre (0, -H/2, 0), top centre (offsetX, H/2, offsetZ). Each end is a
+  64-point outline, 16 per quarter with the same structure (side, 8-step corner arc, side; a circle is sampled
+  evenly), so ends of different types blend point by point. Up to two curve points (height, half-width): the
+  half-width along the height is a non-uniform Catmull-Rom curve through the ends and points, and each section is
+  the blended outline scaled to it. Saved as `H;end;end;offX,offZ[;h,w][;h,w]`, an end `R,r` or `Q,w,d,c`.
+  `TankShape.Problem`: nothing zero (0.01 m minimum), points in order inside the height, the curve kept off the axis.
+- **Mesh**: 2 rings (33 with curve points), side in submesh 0, end fans in submesh 1; hull: 16 points per ring, up
+  to 7 rings (convex). Faces tested outward (and the test checked to fail on a flipped winding).
+- **Nodes**: `top`/`bottom` stack nodes on the end centres, sized from the end (0.625/1.25/2.5/3.75/5 m); the surface
+  node on the side at mid-height. On an edit the node attached to the parent goes first and moves this part (so the
+  parent stays put); children on the other node move by the node's change; surface-attached children keep their
+  height fraction, angle and distance outside the surface.
+- **Stats**: tanks `unitsPerM3` of the tank type × outside volume (stock FL-T400: 2.3 m³, 400 units), tank mass per
+  unit of the type (no fuel: as LF + Ox), structure 137 funds/m³; structural tanks 0.0102 t and 7 funds per m² of
+  outside area (stock Mk1 structural fuselage).
 
 ## References
 
