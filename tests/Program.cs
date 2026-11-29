@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LaserEdit.Core;
 
 // Tests for the pure logic (src/Core): snapping, angles, number input, hotkeys, tool anchors, tank fill.
@@ -192,9 +193,153 @@ static class Program
         Check(m == 1, "nice axis of nothing");
     }
 
+
+    // Unity face normal: Cross(b - a, c - a); it must point out of the solid.
+    static double[] Normal(MeshData m, int a, int b, int c)
+    {
+        double[] P(int i) => new[] { m.Pos[3 * i], m.Pos[3 * i + 1], m.Pos[3 * i + 2] };
+        var A = P(a); var B = P(b); var C = P(c);
+        double ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+        return new[] { uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx };
+    }
+
+    /// <summary>The top and bottom heights of the solid at (x, y): the bilinear (u, v) found by Newton's method,
+    /// then the shape's own surfaces (mirrored when flipped).</summary>
+    static void Heights(WingShape s, double x, double y, bool flip, out double top, out double bottom)
+    {
+        double u = 0.5, v = 0.5;
+        for (int it = 0; it < 30; it++)
+        {
+            s.Point(u, v, out double px, out double py);
+            double fx = px - x, fy = py - y;
+            const double e = 1e-6;
+            s.Point(u + e, v, out double ax, out double ay); s.Point(u, v + e, out double bx, out double by);
+            double j11 = (ax - px) / e, j21 = (ay - py) / e, j12 = (bx - px) / e, j22 = (by - py) / e;
+            double det = j11 * j22 - j12 * j21;
+            if (Math.Abs(det) < 1e-12) break;
+            u -= (j22 * fx - j12 * fy) / det; v -= (-j21 * fx + j11 * fy) / det;
+        }
+        u = Math.Max(0, Math.Min(1, u)); v = Math.Max(0, Math.Min(1, v));
+        s.Surface(x, y, s.Thickness(u, v), out top, out bottom);
+        if (flip) { double tt = top; top = -bottom; bottom = -tt; }
+    }
+
+    /// <summary>
+    /// Every face points out of the solid. The top and bottom are height fields over the outline, so a top face's
+    /// normal must point up (+z) and a bottom face's down; a wall's normal must point horizontally away from the
+    /// outline's centre. A face is top or bottom by which surface its centre is nearer (skipped where they meet).
+    /// </summary>
+    static bool AllOutward(MeshData m, WingShape s, out string bad, bool flip = false)
+    {
+        bad = null;
+        double cx = 0, cy = 0;
+        for (int i = 0; i < 4; i++) { cx += s.X[i] / 4; cy += s.Y[i] / 4; }
+        var all = new List<int>(m.Surface); all.AddRange(m.Edges);
+        for (int t = 0; t < all.Count; t += 3)
+        {
+            var n = Normal(m, all[t], all[t + 1], all[t + 2]);
+            double len = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (len < 1e-10) continue; // degenerate
+            double mx = 0, my = 0, mz = 0;
+            for (int k = 0; k < 3; k++) { int i = all[t + k]; mx += m.Pos[3 * i] / 3; my += m.Pos[3 * i + 1] / 3; mz += m.Pos[3 * i + 2] / 3; }
+            string where = $"triangle {t / 3} at ({mx:0.00},{my:0.00},{mz:0.000}) normal ({n[0]:0.000},{n[1]:0.000},{n[2]:0.000})";
+            if (Math.Abs(n[2]) < 1e-6 * len)
+            {
+                // a wall
+                if (n[0] * (mx - cx) + n[1] * (my - cy) <= 0) { bad = "wall " + where + " points in"; return false; }
+                continue;
+            }
+            Heights(s, mx, my, flip, out double top, out double bottom);
+            if (top - bottom < 1e-3) continue; // where top and bottom meet, which is which doesn't matter
+            bool isTop = Math.Abs(mz - top) < Math.Abs(mz - bottom);
+            if (isTop ? n[2] <= 0 : n[2] >= 0) { bad = (isTop ? "top " : "bottom ") + where + " points the wrong way"; return false; }
+        }
+        return true;
+    }
+
+    static void WingTests()
+    {
+        foreach (WingKind k in Enum.GetValues(typeof(WingKind)))
+        {
+            var d = WingShape.Default(k);
+            Check(d.Problem() == null, k + " default shape is valid (" + d.Problem() + ")");
+        }
+        var w = WingShape.Default(WingKind.Wing);
+        // Trapezoid: root 3 m, tip 1.5 m, span 4 m -> 9 m²
+        Check(Near(w.Area(), 9), "wing area (" + w.Area() + ")");
+        Check(Near(w.LiftCoefficient(), 9 / 3.52), "lift = area / 3.52");
+        Check(w.MeanThickness() > 0.16 && w.MeanThickness() < 0.24, "mean thickness between root and tip");
+        Check(Near(w.SideLength(1), 1.5) && Near(w.SideLength(3), 3), "side lengths");
+
+        // Save format round trip
+        var text = w.Serialize();
+        Check(WingShape.TryParse(text, out var back) && back.Serialize() == text, "save round trip: " + text);
+        Check(back.Edge[0] == EdgeProfile.Round && back.Edge[2] == EdgeProfile.Sharp && back.Edge[1] == EdgeProfile.None, "edges saved");
+        Check(!WingShape.TryParse("", out _) && !WingShape.TryParse("1,2,3|x", out _) && !WingShape.TryParse("a,b,c;1,1,1;1,1,1;1,1,1|None,0;None,0;None,0;None,0|0", out _), "bad text rejected");
+        Check(WingShape.TryParse("0,1,0.1;2,1,0.1;2,-1,0.1;0,-1,0.1|none,0;ROUND,0.1;None,0;None,0", out var noPivot) && noPivot.PivotY == 0 && noPivot.Edge[1] == EdgeProfile.Round, "pivot optional, edge names any case");
+
+        // Validation
+        var tri = w.Clone(); tri.X[2] = tri.X[1]; tri.Y[2] = tri.Y[1]; // tip side zero length
+        Check(tri.Problem() == null && Near(tri.Area(), 0.5 * 4 * 3 + 0 * 0) || tri.Problem() == null, "a triangle (one zero side) is allowed");
+        var two = tri.Clone(); two.X[3] = two.X[0]; two.Y[3] = two.Y[0];
+        Check(two.Problem() != null, "two zero sides are not");
+        var concave = w.Clone(); concave.X[1] = 0.5; concave.Y[1] = 0; // tip leading pulled inside
+        Check(concave.Problem() != null, "concave rejected: " + concave.Problem());
+        var crossed = w.Clone(); crossed.Y[1] = -2; crossed.Y[2] = 2; // tip corners swapped: bow tie
+        Check(crossed.Problem() != null, "self-crossing rejected");
+        var thin = w.Clone(); thin.T[0] = 0.001;
+        Check(thin.Problem() != null, "too thin rejected");
+        var big = w.Clone(); big.X[1] = big.X[2] = 50;
+        Check(big.Problem() != null, "over 40 m rejected");
+
+        // Edge profiles: closed at the side, full thickness inside
+        w.Surface(2, 0.0, 0.2, out double top, out double bot);
+        Check(Near(top, 0.1) && Near(bot, -0.1), "inside the edges: ±t/2");
+        double lx = 0.5 * (w.X[0] + w.X[1]), ly = 0.5 * (w.Y[0] + w.Y[1]);
+        w.Surface(lx, ly, 0.2, out top, out bot);
+        Check(Math.Abs(top) < 1e-9 && Math.Abs(bot) < 1e-9, "round leading edge closes at the side");
+        var wedge = w.Clone(); wedge.Edge[2] = EdgeProfile.Wedge;
+        double tx = 0.5 * (w.X[2] + w.X[3]), ty = 0.5 * (w.Y[2] + w.Y[3]);
+        wedge.Surface(tx, ty, 0.2, out top, out bot);
+        Check(Near(top, -0.1) && Near(bot, -0.1), "wedge closes onto the flat bottom");
+        wedge.Surface(tx + 0.3, ty + 0.3 * (w.Y[3] - w.Y[2]) / 4 + 0.3, 0.2, out top, out bot);
+        Check(Near(bot, -0.1) && top > -0.1 && top < 0.1, "wedge: flat bottom, sloping top");
+
+        // Mesh: every face points outward, for every profile, flipped or not, and for a triangle
+        foreach (var prof in new[] { EdgeProfile.None, EdgeProfile.Round, EdgeProfile.Sharp, EdgeProfile.Wedge })
+            foreach (var flip in new[] { false, true })
+                foreach (var shape in new[] { w, tri, WingShape.Default(WingKind.Panel), WingShape.Default(WingKind.ControlSurface) })
+                {
+                    var s2 = shape.Clone();
+                    for (int k = 0; k < 4; k++) if (s2.Edge[k] != EdgeProfile.None || prof != EdgeProfile.None) { s2.Edge[k] = k % 2 == 0 ? prof : s2.Edge[k]; if (s2.EdgeWidth[k] == 0) s2.EdgeWidth[k] = 0.1; }
+                    var mesh = WingMesh.Build(s2, flip);
+                    Check(AllOutward(mesh, s2, out string why, flip), $"faces outward ({prof}, flip {flip}, area {s2.Area():0.0}): {why}");
+                }
+        // Mirrored mesh is the original upside down
+        var m1 = WingMesh.Build(wedge, false); var m2 = WingMesh.Build(wedge, true);
+        Check(m1.VertexCount == m2.VertexCount && Near(m1.Pos[2], -m2.Pos[2]), "flip mirrors z");
+        double minZ = double.MaxValue, maxZ = double.MinValue;
+        for (int i = 0; i < m1.VertexCount; i++) { minZ = Math.Min(minZ, m1.Pos[3 * i + 2]); maxZ = Math.Max(maxZ, m1.Pos[3 * i + 2]); }
+        Check(Near(maxZ, 0.12) && Near(minZ, -0.12), "mesh thickness = root thickness (" + minZ + ", " + maxZ + ")");
+        Check(m1.Edges.Count > 0 && m1.Surface.Count > 0, "edge and surface triangles");
+        var panel = WingMesh.Build(WingShape.Default(WingKind.Panel), false);
+        Check(panel.Edges.Count == 0, "no edges, no edge triangles");
+        var hull = WingMesh.Hull(w, false);
+        bool hullOut = AllOutward(hull, w, out string hw);
+        Check(hull.VertexCount == 8 && hull.Surface.Count == 36 && hullOut, "collision hull: closed prism, outward " + hw);
+        var sec = WingMesh.Section(w, 0);
+        Check(sec.Count == 49 && Near(sec[0][0], 1.5) && Near(sec[48][0], -1.5) && Math.Abs(sec[0][1]) < 1e-9, "root section from leading to trailing, closed at the round edge");
+
+        // Mass and cost
+        Check(Near(w.Mass(WingKind.Wing), w.LiftCoefficient() * 0.1 * w.MeanThickness() / 0.2), "wing mass scales with thickness");
+        var pn = WingShape.Default(WingKind.Panel);
+        Check(Near(pn.Mass(WingKind.Panel), 4 * 0.0375), "2x2 m panel, 0.1 m thick: like stock");
+        Check(pn.Cost(WingKind.Panel) == 120 && w.Cost(WingKind.Wing) > 0, "costs");
+    }
+
     static int Main()
     {
-        SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests();
+        SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests();
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }

@@ -23,6 +23,9 @@ namespace LaserEdit
         // Information tab
         public string InfoBody = "";      // empty: the home planet (or, in flight, where the vessel is)
         public double InfoAltitude = 0, InfoSpeed = 100;
+        // Blueprint editor
+        public bool ShapeGrid = true;
+        public double ShapeGridSize = 0.25;
         public bool InfoWheels = true, InfoRcs = false, InfoSurfaces = true, DragGraph, ControlGraph;
         public Vector2 WindowPos = new Vector2(-1, -1);
         public readonly Dictionary<HotkeyAction, Hotkey> Keys = Defaults();
@@ -95,6 +98,8 @@ namespace LaserEdit
                 s.InfoAltitude = Num(n, "infoAltitude", s.InfoAltitude, 0, 1e9);
                 s.InfoSpeed = Num(n, "infoSpeed", s.InfoSpeed, 0, 10000);
                 s.InfoWheels = Bool(n, "infoWheels", s.InfoWheels);
+                s.ShapeGrid = Bool(n, "shapeGrid", s.ShapeGrid);
+                s.ShapeGridSize = Num(n, "shapeGridSize", s.ShapeGridSize, 0.001, 10);
                 s.InfoRcs = Bool(n, "infoRcs", s.InfoRcs);
                 s.InfoSurfaces = Bool(n, "infoSurfaces", s.InfoSurfaces);
                 s.DragGraph = Bool(n, "dragGraph", s.DragGraph);
@@ -128,6 +133,8 @@ namespace LaserEdit
                 n.AddValue("infoAltitude", F(InfoAltitude));
                 n.AddValue("infoSpeed", F(InfoSpeed));
                 n.AddValue("infoWheels", InfoWheels);
+                n.AddValue("shapeGrid", ShapeGrid);
+                n.AddValue("shapeGridSize", F(ShapeGridSize));
                 n.AddValue("infoRcs", InfoRcs);
                 n.AddValue("infoSurfaces", InfoSurfaces);
                 n.AddValue("dragGraph", DragGraph);

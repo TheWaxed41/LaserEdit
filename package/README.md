@@ -1,15 +1,15 @@
-# LaserEdit 0.2.1
+# LaserEdit 0.3.0
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
-whole-craft joint and tank settings, and craft information for any planet and altitude. LaserEdit's own procedural
-parts are on the way.
+whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
+surfaces and structural panels.
 
 LaserEdit replaces **Editor Extensions Redux** and **Precise Editor**: remove them (both change the move and rotate
 tools, and they'd fight).
 
 ## Install
 
-Copy the `LaserEdit` folder into `GameData`. KSP 1.12.5. No other dependencies for now.
+Copy the `LaserEdit` folder into `GameData`. KSP 1.12.5. ModuleManager is only needed to hide B9 Procedural Wings' parts.
 
 ## The window
 
@@ -51,6 +51,25 @@ The LaserEdit button in the editor's toolbar opens one window with three tabs.
 - Move/rotate tool location: Auto (stock), Center, Left, Right, Back, Front, Top, Bottom. These are points on the
   part's box in its own axes (Top/Bottom along its length). The rotate tool turns the part about that point. Kept until
   you leave the editor.
+
+## Procedural parts
+
+Bobleft Aerospace & Co. makes three: the **Procedural Wing** (Aero, unlocked with Aviation), the **Procedural
+All-Moving Control Surface** (Aero, Stability) and the **Procedural Structural Panel** (Structural, General
+Construction). Attach them to the side of something, then right-click and choose **Edit shape**:
+- *Top view* (span to the right, nose up; the cross is where the part attaches): drag the corners. They snap to the
+  grid (size and on/off at the top right). The outline must stay convex; one side may be zero, for a triangle.
+  Click the small box in the middle of a side to pick that side. Right-drag pans, the wheel zooms, Fit re-centres.
+- *Side view* (along the span, nose to the left, thickness exaggerated): drag a corner's box up or down to set its
+  thickness. Bright lines are the root, dim ones the tip.
+- *Values*: the picked corner's position and thickness, the picked side's edge (none, round, sharp, wedge) and its
+  width, the control surface's pivot line, the wing's fuel (none, LiquidFuel, LiquidFuel + Oxidizer), and the colours
+  of the surface and the edges. Typed values apply on Enter.
+- Edges lie inside the outline you draw. Lift and mass match stock wings of the same area; thicker is heavier.
+- Symmetry counterparts follow; each finished change is one undo step.
+
+With B9 Procedural Wings installed, its parts are hidden from the part list (craft that use them still load).
+Textures from Textures Unlimited (the sets B9's wings use) are coming in a later version.
 
 ## Hotkeys
 

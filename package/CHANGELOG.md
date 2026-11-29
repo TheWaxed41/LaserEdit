@@ -1,5 +1,21 @@
 # LaserEdit changelog
 
+## 0.3.0
+
+Procedural parts, made by Bobleft Aerospace & Co.:
+- Procedural Wing (Aviation), Procedural All-Moving Control Surface (Stability), Procedural Structural Panel (General
+  Construction).
+- Right-click one in the editor and choose Edit shape: a blueprint window with a top view and a side view, on a grid
+  the corners snap to. Drag the corners (any four-cornered convex outline; one side may be zero, for a triangle),
+  the thickness at each corner, and the control surface's pivot line; or type exact values.
+- An edge on any side: round, sharp or wedge, of any width, inside the outline (the outline is the exact silhouette).
+- Lift and mass like stock for the same area (lift rating = area / 3.52 m²); panels weigh like stock structural
+  panels; both scale with thickness.
+- Wings can carry LiquidFuel or LiquidFuel + Oxidizer, by their inside volume.
+- Built-in stock-like panel texture, with a colour for the surface and one for the edges.
+- Symmetry counterparts follow every change; mirrored ones are mirrored (wedge edges stay on the right side).
+- When B9 Procedural Wings is installed, its parts leave the part list (craft using them still load).
+
 ## 0.2.1
 
 - Information tab reordered: Conditions, Stages, Centres, Aerodynamics, Maximum angular acceleration.

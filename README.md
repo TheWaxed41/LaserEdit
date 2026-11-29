@@ -11,7 +11,7 @@ Built in phases (one version each):
    location.
 2. **0.2.0, the Information tab** (delta-v, ISP, mass, TWR, drag, max speed, angular acceleration, centres of
    mass/lift/thrust), in the editor and in flight.
-3. Procedural wing, all-moving control surface and structural panel, with the blueprint editor.
+3. **0.3.0, procedural wing, all-moving control surface and structural panel**, with the blueprint editor.
 4. Procedural fuel and structural tanks.
 5. Curved wing, control surface and panel.
 
@@ -19,9 +19,10 @@ Built in phases (one version each):
 
 | Path | What |
 |---|---|
-| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes) |
-| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
-| `configs/` | ModuleManager patches and part configs (none yet) |
+| `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes), `WingShape` (procedural outline, thickness, edges, validation, save format, lift/mass/cost/volume) and `WingMesh` (the mesh, collision hull and sections) |
+| `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
+| `configs/` | `Parts/` (the three procedural parts), `Patches/HideB9ProceduralWings.cfg` |
+| `assets/` | `Parts/empty.mu`, the empty model the procedural parts name (made by `tools/blender/empty_model.py`, committed) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
 | `tools/` | `build.py` (plugin), `package.py` (assemble + zip, `--deploy`), `make.py` (all of it), `release.py` (GitHub release), `localconfig.py` |
@@ -94,10 +95,37 @@ Stock models, at LaserEdit's own planet, altitude and speed rather than the part
 - **Centres**: stock `EditorMarker_CoL.FindCoL` (1° angle of attack, as the stock marker) and
   `EditorMarker_CoT.FindCoT`; the centre of mass as `EditorMarker_CoM` (physicsless parts at their parent).
 
+## Procedural parts (`ModuleLaserWing`, `WingShape`, `WingMesh`)
+
+- **Shape**: four corners in the part's XY plane (x span, away from the part it's attached to; y chord, towards the
+  nose), a thickness per corner (bilinear in between), an edge per side (Round: ellipse; Sharp: parabolic biconvex;
+  Wedge: flat bottom), all inside the outline. Convex, at most one zero side, sides ≤ 40 m, thickness 0.01–3 m
+  (`WingShape.Problem`). Saved as one persistent string (`shape`).
+- **Mesh**: top and bottom height fields on a grid denser inside the edge bands, walls on sides without an edge, two
+  submeshes (surface, edges). The tests check that every face points outward (Unity normal = Cross(b − a, c − a)),
+  for every profile, flipped or not. Collider: an 8-point convex prism. UVs: metres / 2.
+- **Model**: `model/LaserEdit_root/[LaserEdit_ctrl]/LaserEdit_mesh` + `LaserEdit_collider`, built in `OnLoad` (so the
+  prefab, its icon and its first drag cube have the default shape) and in `OnStart` with a mesh of its own (clones
+  share the prefab's). The control surface's `ModuleControlSurface` turns `LaserEdit_ctrl`, placed on the pivot line.
+- **Attaching**: `node_attach` points −x, so radial attachment points the span (+x) out of the surface and the chord
+  (+y) along the parent's up; lift is along z (the part transform, `ModuleLiftingSurface` default).
+- **Mirror symmetry**: the editor turns a mirrored counterpart 180° about its chord axis (upside down);
+  `OnWillBeMirrored` sets the counterpart's `mirrored` so its mesh is built flipped (only for the selected part's own
+  counterparts: the editor also calls it on children of mirrored parts).
+- **Stats**: `deflectionLiftCoeff` = area / 3.52 (B9's formula); mass and cost through `IPartMassModifier`/
+  `IPartCostModifier` (cost includes full tanks: `ShipConstruct.GetShipCosts` subtracts the missing fuel); wing tanks
+  170 units/m³ of inside volume (LFO 45/55), 0.000625 t of tank per unit, fill kept when resized; editor only.
+- **Drag cubes**: `DragCubeSystem.RenderProceduralDragCube` after each finished edit and once after start (as the stock
+  procedural fairing); the control surface gets `neutral`, `fullDeflectionPos`, `fullDeflectionNeg`, which
+  `ModuleControlSurface` weights.
+- **Blueprint window** (`ShapeEditor`): IMGUI only; lines are rotated 1-px textures in a clipped group. Every edit is
+  validated and applied live; a finished one is an undo step (`SetBackup`) and `onEditorShipModified`.
+
 ## References
 
-Read for how they work, nothing copied: Editor Extensions Redux (MIT, github.com/linuxgurugamer/EditorExtensionsRedux)
-and Precise Editor (GPL-3, github.com/canisin/PreciseEditor). The stock editor's behaviour comes from decompiling
+Read for how they work, nothing copied: Editor Extensions Redux (MIT, github.com/linuxgurugamer/EditorExtensionsRedux),
+Precise Editor (GPL-3, github.com/canisin/PreciseEditor) and B9 Procedural Wings Modified (CC BY-NC-SA 4.0,
+github.com/B9-Procedural-Wings/B9-PWings-Modified: its lift formula and how its Textures Unlimited sets are wired). The stock editor's behaviour comes from decompiling
 KSP's Assembly-CSharp (ICSharpCode.Decompiler).
 
 ## Licence

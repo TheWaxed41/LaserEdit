@@ -7,7 +7,8 @@ Usage:
 
 Layout of the package:
     Plugins/LaserEdit.dll      the plugin (tools/build.py)
-    *.cfg                      ModuleManager patches and part configs (configs/)
+    Parts/*.cfg, Parts/empty.mu    the procedural parts (configs/) and the empty model they name (assets/)
+    Patches/*.cfg              ModuleManager patches (configs/)
     README.md, CHANGELOG.md, LICENSE
 The player's settings (PluginData/settings.cfg) are written by the plugin; --deploy keeps them.
 """
@@ -37,7 +38,7 @@ def assemble(out):
     if not dll.exists():
         sys.exit(f'build/{NAME}.dll not found: run tools/build.py first.')
     copy(dll, out / 'Plugins' / dll.name)
-    for folder in ('configs', 'package'):
+    for folder in ('assets', 'configs', 'package'):
         for f in sorted((ROOT / folder).rglob('*')):
             if f.is_file():
                 dst = out / f.relative_to(ROOT / folder)

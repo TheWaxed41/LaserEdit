@@ -17,6 +17,7 @@ namespace LaserEdit
         static bool loggedHooks;
 
         MainWindow window;
+        ShapeEditor shapes;
         ApplicationLauncherButton button;
         Texture2D icon;
         bool hoverLocked, typingLocked;
@@ -33,6 +34,7 @@ namespace LaserEdit
                         Log.Warn(a.name + " is installed too: LaserEdit replaces it, and both change the move and rotate tools. Remove one of them.");
             }
             window = new MainWindow();
+            shapes = ShapeEditor.Instance = new ShapeEditor();
             gameObject.AddComponent<GizmoHook>();
             GameEvents.onPartActionUIShown.Add(OnPartActionShown);
             GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
@@ -54,6 +56,8 @@ namespace LaserEdit
             GameEvents.onEditorPartDeleted.Remove(OnPartDeleted);
             GameEvents.onEditorShipModified.Remove(OnShipModified);
             window.DisposeInfo();
+            shapes.Close();
+            if (ShapeEditor.Instance == shapes) ShapeEditor.Instance = null;
             if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
             if (icon != null) Destroy(icon);
             Unlock();
@@ -99,6 +103,7 @@ namespace LaserEdit
                 window.Target = selected;
             window.FlushTanks();
             window.UpdateInfo();
+            shapes.Tick();
             Hotkeys(e);
             Locks();
         }
@@ -107,7 +112,7 @@ namespace LaserEdit
 
         void Hotkeys(EditorLogic e)
         {
-            if (window.Capturing != null || window.TextFocused) return;
+            if (window.Capturing != null || window.TextFocused || shapes.TextFocused) return;
             // Like the stock snap key: not while a text field (ship name, a robotics window) has the keyboard or the editor is locked.
             if (!InputLockManager.IsUnlocked(ControlTypes.EDITOR_SYM_SNAP_UI)) return;
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
@@ -179,14 +184,15 @@ namespace LaserEdit
         /// keyboard the editor ignores keys (WASD would rotate a part).</summary>
         void Locks()
         {
-            bool over = window.Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
+            var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+            bool over = window.Contains(mouse) || shapes.Contains(mouse) || shapes.Dragging;
             if (over != hoverLocked)
             {
                 hoverLocked = over;
                 if (over) InputLockManager.SetControlLock(ControlTypes.EDITOR_LOCK | ControlTypes.EDITOR_ICON_PICK | ControlTypes.EDITOR_PAD_PICK_PLACE, HoverLock);
                 else InputLockManager.RemoveControlLock(HoverLock);
             }
-            bool typing = window.Visible && (window.TextFocused || window.Capturing != null);
+            bool typing = (window.Visible && (window.TextFocused || window.Capturing != null)) || (shapes.Visible && shapes.TextFocused);
             if (typing != typingLocked)
             {
                 typingLocked = typing;
@@ -205,11 +211,13 @@ namespace LaserEdit
 
         void OnGUI()
         {
-            if (!window.Visible) return;
             var ev = Event.current;
+            // A click outside both windows takes the keyboard away from their fields (which applies what was typed).
+            if (ev.type == EventType.MouseDown && !window.Contains(ev.mousePosition) && !shapes.Contains(ev.mousePosition) && (window.TextFocused || shapes.TextFocused))
+                window.Blur();
+            shapes.Draw();
+            if (!window.Visible) return;
             window.CaptureKey(ev);
-            // A click outside the window takes the keyboard away from its fields (which applies what was typed).
-            if (ev.type == EventType.MouseDown && !window.Contains(ev.mousePosition) && window.TextFocused) window.Blur();
             window.Draw();
         }
     }
