@@ -86,7 +86,7 @@ namespace LaserEdit
             Row("Planet", "", () =>
             {
                 if (GUILayout.Button("<", GUILayout.Width(24))) StepBody(-1);
-                GUILayout.Label(body.displayName.LocalizeRemoveGender(), Style.Value, GUILayout.Width(110));
+                GUILayout.Label(body.displayName.LocalizeRemoveGender(), Style.Center, GUILayout.Width(110));
                 if (GUILayout.Button(">", GUILayout.Width(24))) StepBody(1);
                 if (FlightMode && FlightGlobals.ActiveVessel != null && GUILayout.Button("Here"))
                 {
@@ -121,61 +121,27 @@ namespace LaserEdit
                 return;
             }
             var r = info;
-            string atmName = r.Air.HasAir ? "here" : "here (no air)";
 
-            // ---- Mass ----
-            GUILayout.Label("Mass", Style.Section);
-            Row("Wet / dry", $"{r.PartCount} parts", () => GUILayout.Label($"{Units.Mass(r.WetMass)}  /  {Units.Mass(r.DryMass)}", Style.Value));
-
-            // ---- Stages ----
+            // ---- Stages (KER style: "here / vacuum" in each cell) ----
             GUILayout.Label("Stages", Style.Section);
-            if (r.DeltaVNote != null) GUILayout.Label(r.DeltaVNote, Style.Hint, GUILayout.Width(HintW));
+            if (r.DeltaVNote != null)
+            {
+                GUILayout.Label(r.DeltaVNote, Style.Hint, GUILayout.Width(HintW));
+                Row("Mass, wet / dry", $"{r.PartCount} parts", () => GUILayout.Label(Pair(r.WetMass, r.DryMass) + " t", Style.Value));
+            }
             else if (r.Stages.Count == 0) GUILayout.Label("No stages with engines and fuel.", Style.Hint, GUILayout.Width(HintW));
-            else
+            if (r.DeltaVNote == null)
             {
-                float[] w = { 34, 66, 66, 46, 46, 44, 44, 58 };
-                Cells(w, Style.TableHead, "Stage", "Δv " + (r.Air.HasAir ? "here" : "here*"), "Δv vac", "ISP", "vac", "TWR", "vac", "Burn");
+                float[] w = { 40, 96, 70, 70, 96, 52 };
+                Cells(w, Style.TableHead, "Stage", "Δv m/s", "ISP s", "TWR", "Mass t", "Burn");
                 foreach (var st in r.Stages)
-                    Cells(w, Style.Table, st.Number.ToString(), Units.Num(st.DvAtm), Units.Num(st.DvVac), Units.Num(st.IspAtm), Units.Num(st.IspVac),
-                        Units.Num(st.TwrAtm), Units.Num(st.TwrVac), Units.Time(st.BurnTime));
-                Cells(w, Style.TableHead, "Total", Units.Num(r.TotalDvAtm), Units.Num(r.TotalDvVac), "", "", "", "", "");
-                GUILayout.Label($"Δv in m/s, ISP in s. \"Here\" is {body.displayName.LocalizeRemoveGender()} at {Units.Distance(r.Air.Altitude)}" +
-                    (r.Air.HasAir ? "" : " (no air: same as vacuum)") + $"; TWR with its gravity ({Units.Num(r.Air.G)} m/s²).", Style.Hint, GUILayout.Width(HintW));
+                    Cells(w, Style.Table, st.Number.ToString(), Pair(st.DvAtm, st.DvVac), Pair(st.IspAtm, st.IspVac),
+                        Pair(st.TwrAtm, st.TwrVac), Pair(st.StartMass, st.EndMass), Units.Time(st.BurnTime));
+                Cells(w, Style.TableHead, "Total", Pair(r.TotalDvAtm, r.TotalDvVac), "", "", Pair(r.WetMass, r.DryMass), "");
+                GUILayout.Label($"Δv, ISP and TWR: here / vacuum. \"Here\" is {body.displayName.LocalizeRemoveGender()} at {Units.Distance(r.Air.Altitude)}" +
+                    (r.Air.HasAir ? "" : " (no air: same as vacuum)") + $"; TWR with its gravity ({Units.Num(r.Air.G)} m/s²). " +
+                    $"Mass: at the stage's start / end; the total is wet / dry ({r.PartCount} parts).", Style.Hint, GUILayout.Width(HintW));
             }
-
-            // ---- Aerodynamics ----
-            if (r.Air.HasAir)
-            {
-                GUILayout.Label("Aerodynamics", Style.Section);
-                Row("Drag", $"Flying nose first at {Units.Speed(s.InfoSpeed)}", () => GUILayout.Label(Units.Force(r.DragAtSpeed), Style.Value));
-                if (!r.HasEngines) GUILayout.Label("No engines: no maximum speed.", Style.Hint, GUILayout.Width(HintW));
-                else
-                {
-                    Row("Max speed, level", "Where thrust = drag", () => GUILayout.Label(SpeedText(r.MaxLevel), Style.Value));
-                    Row("Max speed, climbing", "Straight up: thrust = drag + weight", () => GUILayout.Label(SpeedText(r.MaxClimb), Style.Value));
-                    GUILayout.Label($"First stage's engines at full thrust limit: {Units.Force(r.ThrustNow)} standing still. Jets assume enough intake air.", Style.Hint, GUILayout.Width(HintW));
-                }
-                if (Toggle(ref s.DragGraph, "Drag and thrust graph")) dragGraph.Draw(Width - 44);
-            }
-
-            // ---- Control ----
-            GUILayout.Label("Maximum angular acceleration", Style.Section);
-            GUILayout.BeginHorizontal();
-            ToggleButton(ref s.InfoWheels, "Reaction wheels");
-            ToggleButton(ref s.InfoRcs, "RCS");
-            ToggleButton(ref s.InfoSurfaces, "Control surfaces");
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-            {
-                float[] w = { 70, 120, 120, 100 };
-                Cells(w, Style.TableHead, "°/s²", r.Air.HasAir ? $"here, {Units.Num(s.InfoSpeed)} m/s" : "here", "vacuum", "inertia t·m²");
-                string[] names = { "Pitch", "Yaw", "Roll" };
-                for (int a = 0; a < 3; a++)
-                    Cells(w, Style.Table, names[a], Units.Num(r.AccelAtm[a]), Units.Num(r.AccelVac[a]), Units.Num(r.Inertia[a]));
-            }
-            GUILayout.Label($"Torque (kN·m, pitch/yaw/roll): wheels {Triple(r.Wheels)}, RCS {Triple(r.RcsVac)}" +
-                (r.Air.HasAir ? $", surfaces {Triple(r.Surfaces)}" : "") + ". Control surfaces only work in air.", Style.Hint, GUILayout.Width(HintW));
-            if (r.Air.HasAir && Toggle(ref s.ControlGraph, "Graph against speed")) controlGraph.Draw(Width - 44);
 
             // ---- Centres ----
             GUILayout.Label("Centres", Style.Section);
@@ -200,7 +166,43 @@ namespace LaserEdit
                 }
             }
             GUILayout.Label("Axes: the " + (FlightMode ? "control part's" : "root part's") + " (y towards the nose). Lift as the stock marker: 1° angle of attack.", Style.Hint, GUILayout.Width(HintW));
+
+            // ---- Aerodynamics ----
+            if (r.Air.HasAir)
+            {
+                GUILayout.Label("Aerodynamics", Style.Section);
+                Row("Drag", $"Flying nose first at {Units.Speed(s.InfoSpeed)}", () => GUILayout.Label(Units.Force(r.DragAtSpeed), Style.Value));
+                if (!r.HasEngines) GUILayout.Label("No engines: no maximum speed.", Style.Hint, GUILayout.Width(HintW));
+                else
+                {
+                    Row("Max speed, level", "Where thrust = drag", () => GUILayout.Label(SpeedText(r.MaxLevel), Style.Value));
+                    Row("Max speed, climbing", "Straight up: thrust = drag + weight", () => GUILayout.Label(SpeedText(r.MaxClimb), Style.Value));
+                    GUILayout.Label($"First stage's engines at full thrust limit: {Units.Force(r.ThrustNow)} standing still. Jets assume enough intake air.", Style.Hint, GUILayout.Width(HintW));
+                }
+                if (Toggle(ref s.DragGraph, "Drag and thrust graph")) dragGraph.Draw(Width - 44);
+            }
+
+            // ---- Maximum angular acceleration ----
+            GUILayout.Label("Maximum angular acceleration", Style.Section);
+            GUILayout.BeginHorizontal();
+            ToggleButton(ref s.InfoWheels, "Reaction wheels");
+            ToggleButton(ref s.InfoRcs, "RCS");
+            ToggleButton(ref s.InfoSurfaces, "Control surfaces");
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            {
+                float[] w = { 70, 120, 120, 100 };
+                Cells(w, Style.TableHead, "°/s²", r.Air.HasAir ? $"here, {Units.Num(s.InfoSpeed)} m/s" : "here", "vacuum", "inertia t·m²");
+                string[] names = { "Pitch", "Yaw", "Roll" };
+                for (int a = 0; a < 3; a++)
+                    Cells(w, Style.Table, names[a], Units.Num(r.AccelAtm[a]), Units.Num(r.AccelVac[a]), Units.Num(r.Inertia[a]));
+            }
+            GUILayout.Label($"Torque (kN·m, pitch/yaw/roll): wheels {Triple(r.Wheels)}, RCS {Triple(r.RcsVac)}" +
+                (r.Air.HasAir ? $", surfaces {Triple(r.Surfaces)}" : "") + ". Control surfaces only work in air.", Style.Hint, GUILayout.Width(HintW));
+            if (r.Air.HasAir && Toggle(ref s.ControlGraph, "Graph against speed")) controlGraph.Draw(Width - 44);
         }
+
+        static string Pair(double here, double vac) => Units.Num(here) + " / " + Units.Num(vac);
 
         static string SpeedText(double v) => double.IsPositiveInfinity(v) ? "over " + Units.Speed(InfoCalc.GraphMaxSpeed) : v <= 0 ? "can't" : Units.Speed(v);
         static string Triple(double[] t) => $"{Units.Num(t[0])}/{Units.Num(t[1])}/{Units.Num(t[2])}";

@@ -1,5 +1,12 @@
 # LaserEdit changelog
 
+## 0.2.1
+
+- Information tab reordered: Conditions, Stages, Centres, Aerodynamics, Maximum angular acceleration.
+- Stages now show "here / vacuum" in one column each, as Kerbal Engineer does, and each stage's mass at its start and
+  end; the total row has the craft's wet and dry mass (the separate Mass section is gone).
+- The planet's name is centred between its arrows.
+
 ## 0.2.0
 
 The Information tab, in the editor and (read-only, for the active vessel) in flight.

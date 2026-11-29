@@ -110,7 +110,7 @@ namespace LaserEdit
         public sealed class Stage
         {
             public int Number;
-            public double DvAtm, DvVac, IspAtm, IspVac, TwrAtm, TwrVac, BurnTime, StartMass;
+            public double DvAtm, DvVac, IspAtm, IspVac, TwrAtm, TwrVac, BurnTime, StartMass, EndMass;
         }
 
         public Conditions Air;
@@ -294,7 +294,7 @@ namespace LaserEdit
             foreach (var s in vdv.OperatingStageInfo)
             {
                 if (s == null) continue;
-                var st = new InfoResult.Stage { Number = s.stage, DvVac = s.deltaVinVac, IspVac = s.ispVac, BurnTime = s.stageBurnTime, StartMass = s.startMass };
+                var st = new InfoResult.Stage { Number = s.stage, DvVac = s.deltaVinVac, IspVac = s.ispVac, BurnTime = s.stageBurnTime, StartMass = s.startMass, EndMass = s.endMass };
                 double dvAtm = 0;
                 if (s.deltaVCalcs != null)
                     foreach (var c in s.deltaVCalcs)

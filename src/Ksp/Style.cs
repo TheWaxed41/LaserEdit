@@ -16,7 +16,7 @@ namespace LaserEdit
 
         static GUISkin skin;
         public static GUIStyle Table, TableHead, TableLeft, TableHeadLeft, Link, AxisX, AxisY, AxisLeft, AxisRight;
-        public static GUIStyle Title, On, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
+        public static GUIStyle Title, On, Center, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
 
         public static GUISkin Skin { get { if (skin == null) Build(); return skin; } }
 
@@ -79,6 +79,7 @@ namespace LaserEdit
             Small = new GUIStyle(s.label) { fontSize = 12 };
             Text(Small, Soft);
             Value = new GUIStyle(s.label) { alignment = TextAnchor.MiddleRight };
+            Center = new GUIStyle(s.label) { alignment = TextAnchor.MiddleCenter };
             Tab = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 13, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(10, 10, 5, 7), margin = new RectOffset(0, 4, 0, 2) };
             Text(Tab, Soft); Tab.hover.textColor = Ink;
             TabOn = new GUIStyle(Tab);
