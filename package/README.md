@@ -1,4 +1,4 @@
-# LaserEdit 0.3.0
+# LaserEdit 0.3.1
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -57,14 +57,19 @@ The LaserEdit button in the editor's toolbar opens one window with three tabs.
 Bobleft Aerospace & Co. makes three: the **Procedural Wing** (Aero, unlocked with Aviation), the **Procedural
 All-Moving Control Surface** (Aero, Stability) and the **Procedural Structural Panel** (Structural, General
 Construction). Attach them to the side of something, then right-click and choose **Edit shape**:
-- *Top view* (span to the right, nose up; the cross is where the part attaches): drag the corners. They snap to the
-  grid (size and on/off at the top right). The outline must stay convex; one side may be zero, for a triangle.
-  Click the small box in the middle of a side to pick that side. Right-drag pans, the wheel zooms, Fit re-centres.
+- *Top view* (span to the right, nose up; the cross is where the part attaches): click a corner or a side to pick
+  it, drag it to move it. A dragged side keeps its angle; its neighbours stretch. Corners snap to the grid (size and
+  on/off at the top right). The outline must stay convex; one side may be zero, for a triangle. Click empty space to
+  pick nothing. Right-drag pans, the wheel zooms, Fit re-centres.
 - *Side view* (along the span, nose to the left, thickness exaggerated): drag a corner's box up or down to set its
-  thickness. Bright lines are the root, dim ones the tip.
-- *Values*: the picked corner's position and thickness, the picked side's edge (none, round, sharp, wedge) and its
-  width, the control surface's pivot line, the wing's fuel (none, LiquidFuel, LiquidFuel + Oxidizer), and the colours
-  of the surface and the edges. Typed values apply on Enter.
+  thickness, or the root (bright) or tip (dim) outline to thicken that whole side. With a side picked, its boxes
+  move together.
+- *Values*: the picked corner's position and thickness, or the picked side's edge profile (< none, round, sharp,
+  wedge >) and width; the control surface's pivot line; the colours of the surface and the edges. Typed values apply
+  on Enter.
+- *Fuel*: in the wing's part menu (Fuel < >): LF + Ox, LiquidFuel, Oxidizer, Monopropellant, Xenon, liquid hydrogen
+  when a mod adds it, or none. Capacity follows the inside volume. Other fuels can be added with a patch (see
+  `TankTypes.cfg`).
 - Edges lie inside the outline you draw. Lift and mass match stock wings of the same area; thicker is heavier.
 - Symmetry counterparts follow; each finished change is one undo step.
 

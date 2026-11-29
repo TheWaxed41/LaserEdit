@@ -57,6 +57,7 @@ namespace LaserEdit
             GameEvents.onEditorShipModified.Remove(OnShipModified);
             window.DisposeInfo();
             shapes.Close();
+            shapes.Dispose();
             if (ShapeEditor.Instance == shapes) ShapeEditor.Instance = null;
             if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
             if (icon != null) Destroy(icon);

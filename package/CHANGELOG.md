@@ -1,5 +1,16 @@
 # LaserEdit changelog
 
+## 0.3.1
+
+- Shape window: lines are drawn inside the views (they were misplaced, or spilled out of the window, at UI scales
+  other than 100%); lighter blue.
+- Pick corners and sides by clicking them in the top view (the pick buttons are gone); drag a side to move it at the
+  same angle.
+- Side view: drag the root or tip outline to thicken that side; with a side picked, its two corners move together.
+- The edge profile is picked with < > arrows; the window's title is the part's name.
+- Wing fuel moved to the part menu, with more fuels (Monopropellant, Xenon, Oxidizer, liquid hydrogen if installed)
+  and room for modded ones (LASEREDIT_TANK_TYPE nodes, TankTypes.cfg). Craft from 0.3.0 keep their fuel.
+
 ## 0.3.0
 
 Procedural parts, made by Bobleft Aerospace & Co.:

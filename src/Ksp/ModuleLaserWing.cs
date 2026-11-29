@@ -20,16 +20,16 @@ namespace LaserEdit
     public class ModuleLaserWing : PartModule, IPartMassModifier, IPartCostModifier
     {
         public const string RootName = "LaserEdit_root", CtrlName = "LaserEdit_ctrl", MeshName = "LaserEdit_mesh", ColliderName = "LaserEdit_collider";
-        /// <summary>Wing tanks: units (LiquidFuel + Oxidizer) per m³ of inside volume, about stock tanks' packing.</summary>
-        public const double UnitsPerM3 = 170;
-        /// <summary>Tank structure per unit of capacity (stock tanks: an eighth of the fuel's mass).</summary>
-        public const double TankMassPerUnit = 0.000625;
 
         [KSPField] public string kind = "Wing";
         [KSPField(isPersistant = true)] public string shape = "";
         [KSPField(isPersistant = true)] public bool mirrored;
-        /// <summary>Wings only: 0 none, 1 LiquidFuel, 2 LiquidFuel + Oxidizer.</summary>
+        /// <summary>Before 0.3.1: 0 none, 1 LiquidFuel, 2 LiquidFuel + Oxidizer (read into tankType).</summary>
         [KSPField(isPersistant = true)] public int fuel;
+        /// <summary>Wings only: the tank type (TankTypes, LASEREDIT_TANK_TYPE), switched in the part menu.</summary>
+        [KSPField(isPersistant = true, guiActiveEditor = true, guiName = "Fuel"),
+         UI_ChooseOption(scene = UI_Scene.Editor, affectSymCounterparts = UI_Scene.None)]
+        public string tankType = "";
         [KSPField(isPersistant = true)] public string surfaceColor = "0.84,0.85,0.87";
         [KSPField(isPersistant = true)] public string edgeColor = "0.58,0.6,0.63";
 
@@ -45,7 +45,6 @@ namespace LaserEdit
         Material surfaceMat, edgeMat;
         float dragCubesAt = -1;
 
-        static readonly string[] FuelNames = { "None", "LiquidFuel", "LiquidFuel + Oxidizer" };
 
         // ---------------- Life cycle ----------------
 
@@ -53,6 +52,7 @@ namespace LaserEdit
         {
             Kind = ParseKind(kind);
             LoadShape();
+            if (string.IsNullOrEmpty(tankType)) tankType = fuel == 1 ? "LiquidFuel" : fuel == 2 ? "LFO" : "None";
             Build(); // the part prefab (loading) gets its mesh here, so its icon and drag cube have the default shape
         }
 
@@ -63,6 +63,7 @@ namespace LaserEdit
             Kind = ParseKind(kind);
             if (Shape == null) LoadShape();
             Build();
+            SetupTankChooser();
             ApplyStats();
             if (HighLogic.LoadedSceneIsEditor || HighLogic.LoadedSceneIsFlight) dragCubesAt = 0; // next Update
             Events["EditShape"].guiActiveEditor = HighLogic.LoadedSceneIsEditor;
@@ -122,9 +123,26 @@ namespace LaserEdit
             if (final) Finished();
         }
 
-        public void SetFuel(int mode)
+        void SetupTankChooser()
         {
-            foreach (var m in WithCounterparts()) { m.fuel = Mathf.Clamp(mode, 0, 2); m.ApplyStats(); }
+            var f = Fields["tankType"];
+            var types = TankTypes.All;
+            bool show = Kind == WingKind.Wing && HighLogic.LoadedSceneIsEditor && types.Count > 1;
+            f.guiActiveEditor = show;
+            if (!show) return;
+            if (TankTypes.Get(tankType) == null) Log.Warn($"{part.partInfo?.name}: tank type \"{tankType}\" isn't installed: its tanks stay as they are until another fuel is chosen.");
+            if (f.uiControlEditor is UI_ChooseOption opt)
+            {
+                opt.options = types.ConvertAll(t => t.Name).ToArray();
+                opt.display = types.ConvertAll(t => t.Title).ToArray();
+                opt.onFieldChanged = (field, old) => SetTank(tankType);
+            }
+        }
+
+        /// <summary>Switches the tank type of this part and its symmetry counterparts (new tanks start full).</summary>
+        public void SetTank(string name)
+        {
+            foreach (var m in WithCounterparts()) { m.tankType = name; m.ApplyStats(); }
             Finished();
         }
 
@@ -140,8 +158,9 @@ namespace LaserEdit
 
         public Color SurfaceColor => ParseColor(surfaceColor, new Color(0.84f, 0.85f, 0.87f));
         public Color EdgeColor => ParseColor(edgeColor, new Color(0.58f, 0.6f, 0.63f));
-        public string FuelName => FuelNames[Mathf.Clamp(fuel, 0, 2)];
-        public double FuelUnits => Kind == WingKind.Wing && fuel > 0 ? Math.Floor(Shape.Volume() * UnitsPerM3) : 0;
+        /// <summary>The installed tank type, or null (none, not a wing, or a type whose mod was removed).</summary>
+        TankMix Tank => Kind == WingKind.Wing ? TankTypes.Get(tankType) : null;
+        public double FuelUnits => Tank != null && Shape != null ? Tank.Units(Shape.Volume()) : 0;
 
         IEnumerable<ModuleLaserWing> WithCounterparts()
         {
@@ -315,12 +334,14 @@ namespace LaserEdit
         /// tank kept at the fill it had.</summary>
         void UpdateResources()
         {
-            double units = FuelUnits;
+            var tank = Tank;
+            if (tank == null && Kind == WingKind.Wing && TankTypes.Get(tankType) == null) return; // unknown type: leave the tanks alone
             var want = new Dictionary<string, double>();
-            if (Kind == WingKind.Wing && fuel == 1) want["LiquidFuel"] = units;
-            else if (Kind == WingKind.Wing && fuel == 2) { want["LiquidFuel"] = Math.Floor(units * 0.45); want["Oxidizer"] = Math.Floor(units * 0.55); }
+            if (tank != null) foreach (var r in tank.Split(Shape.Volume())) want[r.Key] = r.Value;
             bool changed = false;
-            foreach (var name in new[] { "LiquidFuel", "Oxidizer" })
+            var names = new HashSet<string>(TankTypes.Resources);
+            foreach (var r in part.Resources) if (TankTypes.Resources.Contains(r.resourceName)) names.Add(r.resourceName);
+            foreach (var name in names)
             {
                 var r = part.Resources.Get(name);
                 if (!want.TryGetValue(name, out double max) || max <= 0)
@@ -357,7 +378,8 @@ namespace LaserEdit
         public float GetModuleMass(float defaultMass, ModifierStagingSituation sit)
         {
             if (Shape == null) return 0;
-            double m = Shape.Mass(Kind) + (Kind == WingKind.Wing && fuel > 0 ? FuelUnits * TankMassPerUnit : 0);
+            var tank = Tank;
+            double m = Shape.Mass(Kind) + (tank != null ? tank.Units(Shape.Volume()) * tank.TankMassPerUnit : 0);
             return (float)m - defaultMass;
         }
 
@@ -368,6 +390,8 @@ namespace LaserEdit
         {
             if (Shape == null) return 0;
             double c = Shape.Cost(Kind);
+            var tank = Tank;
+            if (tank != null) c += tank.Units(Shape.Volume()) * tank.TankCostPerUnit;
             if (part.Resources != null)
                 foreach (var r in part.Resources)
                     c += r.info.unitCost * r.maxAmount;
@@ -439,7 +463,7 @@ namespace LaserEdit
             {
                 case WingKind.Panel: return "Procedural: right-click it in the editor and choose Edit shape.\nNo lift.";
                 case WingKind.ControlSurface: return "Procedural: right-click it in the editor and choose Edit shape.\nThe whole surface turns about its pivot line.";
-                default: return "Procedural: right-click it in the editor and choose Edit shape.\nCan hold LiquidFuel or LiquidFuel + Oxidizer.";
+                default: return "Procedural: right-click it in the editor and choose Edit shape.\nCan carry fuel: choose it in the part's menu.";
             }
         }
     }

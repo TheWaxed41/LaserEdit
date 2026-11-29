@@ -337,9 +337,24 @@ static class Program
         Check(pn.Cost(WingKind.Panel) == 120 && w.Cost(WingKind.Wing) > 0, "costs");
     }
 
+    static void TankMixTests()
+    {
+        var lfo = new TankMix { Name = "LFO", UnitsPerM3 = 170 };
+        lfo.Ratios.Add(new KeyValuePair<string, double>("LiquidFuel", 0.9));
+        lfo.Ratios.Add(new KeyValuePair<string, double>("Oxidizer", 1.1));
+        var split = lfo.Split(1);
+        Check(split.Count == 2 && split[0].Value == 76 && split[1].Value == 93, "LFO splits 45/55 in whole units");
+        Check(lfo.Units(1) == 169, "total units");
+        Check(lfo.Split(0).Count == 0 && lfo.Split(double.NaN).Count == 0, "no volume, no tanks");
+        Check(TankMix.None().Empty && TankMix.None().Split(5).Count == 0, "None holds nothing");
+        var bad = new TankMix { UnitsPerM3 = 100 };
+        bad.Ratios.Add(new KeyValuePair<string, double>("X", 0));
+        Check(bad.Split(1).Count == 0, "zero ratios hold nothing");
+    }
+
     static int Main()
     {
-        SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests();
+        SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests(); TankMixTests();
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
