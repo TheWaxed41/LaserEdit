@@ -1,0 +1,175 @@
+using UnityEngine;
+
+namespace LaserEdit
+{
+    /// <summary>
+    /// LaserEdit's IMGUI skin: the plain dark theme shared with BDArmory Lite and VFX Reconfigured (near-black
+    /// panels, grey controls, white text, orange accents). Every texture is made here at run time.
+    /// </summary>
+    internal static class Style
+    {
+        public static readonly Color Body = Hex(0x1B1C1F, 0.97f), Line = Hex(0x34363B), Panel = Hex(0x232528),
+            Button = Hex(0x34373C), ButtonHover = Hex(0x40444A), ButtonDown = Hex(0x2A2C30),
+            Accent = Hex(0xF0A33C), AccentHover = Hex(0xF5B65C), OnAccent = Hex(0x1B1C1F),
+            Ink = Hex(0xE6E6E6), Soft = Hex(0x9AA0A6), Faint = Hex(0x6B7076), Field = Hex(0x131417), FieldLine = Hex(0x3A3D42),
+            Bad = Hex(0xE5484D);
+
+        static GUISkin skin;
+        public static GUIStyle On, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
+
+        public static GUISkin Skin { get { if (skin == null) Build(); return skin; } }
+
+        static void Build()
+        {
+            var b = HighLogic.Skin;
+            var s = Object.Instantiate(b);
+            s.name = "LaserEdit";
+            Texture2D window = Box(16, 4, Body, Line), panel = Box(12, 3, Panel, Panel),
+                button = Box(12, 3, Button, Button), hover = Box(12, 3, ButtonHover, ButtonHover), down = Box(12, 3, ButtonDown, ButtonDown),
+                accent = Box(12, 3, Accent, Accent), accentHover = Box(12, 3, AccentHover, AccentHover),
+                field = Box(12, 2, Field, FieldLine), fieldFocus = Box(12, 2, Field, Accent), fieldBad = Box(12, 2, Field, Bad),
+                clear = Box(4, 0, Color.clear, Color.clear);
+
+            s.window = Make(b.window, window, window, window, Accent);
+            s.window.onNormal.background = window;
+            s.window.fontStyle = FontStyle.Bold; s.window.alignment = TextAnchor.UpperLeft;
+            s.window.padding = new RectOffset(12, 12, 28, 10); s.window.contentOffset = new Vector2(0, -2);
+            s.box = Make(b.box, panel, panel, panel, Ink);
+            s.button = Make(b.button, button, hover, down, Ink);
+            s.button.padding = new RectOffset(8, 8, 3, 3); s.button.margin = new RectOffset(2, 2, 2, 2);
+            s.label = new GUIStyle(b.label) { wordWrap = false };
+            Text(s.label, Ink);
+            s.textField = Make(b.textField, field, field, fieldFocus, Ink);
+            s.textField.focused.background = fieldFocus; Text(s.textField, Ink);
+            s.textField.padding = new RectOffset(5, 5, 3, 3);
+            s.toggle = new GUIStyle(b.toggle);
+            s.toggle.normal.background = s.toggle.hover.background = s.toggle.active.background = Box(14, 3, Button, FieldLine);
+            s.toggle.onNormal.background = s.toggle.onHover.background = s.toggle.onActive.background = Box(14, 3, Accent, Accent);
+            s.toggle.border = new RectOffset(4, 4, 4, 4); s.toggle.overflow = new RectOffset(0, 0, 0, 0);
+            s.toggle.fixedWidth = 14; s.toggle.fixedHeight = 14; s.toggle.margin = new RectOffset(4, 4, 5, 4); s.toggle.padding = new RectOffset(0, 0, 0, 0);
+            s.horizontalSlider = new GUIStyle(b.horizontalSlider);
+            All(s.horizontalSlider, Box(8, 2, Hex(0x45484E), Hex(0x45484E)));
+            s.horizontalSlider.fixedHeight = 4; s.horizontalSlider.margin = new RectOffset(4, 4, 9, 9); s.horizontalSlider.border = new RectOffset(2, 2, 2, 2);
+            s.horizontalSliderThumb = new GUIStyle(b.horizontalSliderThumb);
+            All(s.horizontalSliderThumb, Box(10, 3, Ink, Ink));
+            s.horizontalSliderThumb.hover.background = s.horizontalSliderThumb.active.background = Box(10, 3, Accent, Accent);
+            s.horizontalSliderThumb.fixedWidth = 10; s.horizontalSliderThumb.fixedHeight = 14; s.horizontalSliderThumb.margin = new RectOffset(0, 0, -5, 0);
+            var track = Box(8, 3, Hex(0x18191C), Hex(0x18191C)); var thumb = Box(8, 3, Hex(0x4A4D53), Hex(0x4A4D53));
+            s.verticalScrollbar = new GUIStyle(b.verticalScrollbar); All(s.verticalScrollbar, track);
+            s.verticalScrollbarThumb = new GUIStyle(b.verticalScrollbarThumb); All(s.verticalScrollbarThumb, thumb);
+            s.horizontalScrollbar = new GUIStyle(b.horizontalScrollbar); All(s.horizontalScrollbar, track);
+            s.horizontalScrollbarThumb = new GUIStyle(b.horizontalScrollbarThumb); All(s.horizontalScrollbarThumb, thumb);
+            s.scrollView = new GUIStyle(b.scrollView); All(s.scrollView, clear);
+            s.settings.selectionColor = new Color(Accent.r, Accent.g, Accent.b, 0.45f);
+            s.settings.cursorColor = Color.white;
+
+            On = new GUIStyle(s.button);
+            On.normal.background = On.focused.background = On.active.background = accent; On.hover.background = accentHover;
+            Text(On, OnAccent);
+            Header = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 13, margin = new RectOffset(2, 2, 10, 3) };
+            Text(Header, Accent);
+            Section = new GUIStyle(Header) { margin = new RectOffset(2, 2, 4, 3) };
+            Hint = new GUIStyle(s.label) { fontSize = 11, wordWrap = true };
+            Text(Hint, Soft);
+            Small = new GUIStyle(s.label) { fontSize = 11 };
+            Text(Small, Soft);
+            Value = new GUIStyle(s.label) { alignment = TextAnchor.MiddleRight };
+            Tab = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(10, 10, 4, 6) };
+            Text(Tab, Soft); Tab.hover.textColor = Ink;
+            TabOn = new GUIStyle(Tab);
+            Text(TabOn, Accent);
+            TabOn.normal.background = TabOn.hover.background = TabOn.active.background = Underline();
+            TabOn.border = new RectOffset(2, 2, 2, 4);
+            Close = new GUIStyle(s.button) { padding = new RectOffset(0, 0, 0, 1), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            FieldBad = new GUIStyle(s.textField);
+            FieldBad.normal.background = FieldBad.focused.background = FieldBad.hover.background = fieldBad;
+            skin = s;
+        }
+
+        static Color Hex(int rgb, float a = 1f) => new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, a);
+
+        static GUIStyle Make(GUIStyle from, Texture2D normal, Texture2D hover, Texture2D active, Color text)
+        {
+            var st = new GUIStyle(from);
+            st.normal.background = st.focused.background = st.onNormal.background = st.onFocused.background = normal;
+            st.hover.background = st.onHover.background = hover;
+            st.active.background = st.onActive.background = active;
+            int bd = Mathf.Max(3, normal.width / 2 - 1);
+            st.border = new RectOffset(bd, bd, bd, bd);
+            Text(st, text);
+            return st;
+        }
+
+        static void All(GUIStyle st, Texture2D t)
+        {
+            st.normal.background = st.hover.background = st.active.background = st.focused.background = t;
+            st.onNormal.background = st.onHover.background = st.onActive.background = st.onFocused.background = t;
+        }
+
+        static void Text(GUIStyle st, Color c)
+        {
+            st.normal.textColor = st.hover.textColor = st.active.textColor = st.focused.textColor = c;
+            st.onNormal.textColor = st.onHover.textColor = st.onActive.textColor = st.onFocused.textColor = c;
+        }
+
+        static Texture2D New(int w, int h)
+            => new Texture2D(w, h, TextureFormat.ARGB32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+
+        /// <summary>A rounded box with a 1 px border, anti-aliased.</summary>
+        static Texture2D Box(int n, float radius, Color fill, Color border)
+        {
+            var t = New(n, n);
+            var px = new Color[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float qx = Mathf.Abs(x + 0.5f - n / 2f) - (n / 2f - radius), qy = Mathf.Abs(y + 0.5f - n / 2f) - (n / 2f - radius);
+                    float d = new Vector2(Mathf.Max(qx, 0), Mathf.Max(qy, 0)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0) - radius;
+                    var c = Color.Lerp(border, fill, Mathf.Clamp01(0.5f - (d + 1f)));
+                    c.a *= Mathf.Clamp01(0.5f - d);
+                    px[y * n + x] = c;
+                }
+            t.SetPixels(px); t.Apply();
+            return t;
+        }
+
+        /// <summary>The selected tab's orange underline.</summary>
+        static Texture2D Underline()
+        {
+            var t = New(4, 8);
+            var px = new Color[32];
+            for (int y = 0; y < 8; y++) for (int x = 0; x < 4; x++) px[y * 4 + x] = y < 2 ? Accent : Color.clear;
+            t.SetPixels(px); t.Apply();
+            return t;
+        }
+
+        /// <summary>The toolbar icon: an orange laser beam crossing a blueprint grid.</summary>
+        public static Texture2D Icon()
+        {
+            const int n = 38;
+            var t = New(n, n);
+            var px = new Color[n * n];
+            var a = new Vector2(5, 7); var bEnd = new Vector2(33, 31);
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    var p = new Vector2(x + 0.5f, y + 0.5f);
+                    Color c = Color.clear;
+                    bool grid = (x % 8 == 3 || y % 8 == 3) && x > 1 && y > 1 && x < n - 2 && y < n - 2;
+                    if (grid) c = new Color(0.55f, 0.75f, 1f, 0.55f);
+                    var ab = bEnd - a;
+                    float u = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+                    float d = (p - (a + u * ab)).magnitude;
+                    float glow = Mathf.Clamp01(1.0f - (d - 1.2f) / 2.6f);
+                    float core = Mathf.Clamp01(1.6f - d);
+                    if (glow > 0) c = Color.Lerp(c, new Color(Accent.r, Accent.g, Accent.b, 1), glow * 0.85f);
+                    if (core > 0) c = Color.Lerp(c, new Color(1, 0.95f, 0.85f, 1), core);
+                    float dot = (p - bEnd).magnitude;
+                    if (dot < 4f) c = Color.Lerp(c, Color.white, Mathf.Clamp01(4f - dot) * 0.9f);
+                    px[y * n + x] = c;
+                }
+            t.SetPixels(px); t.Apply();
+            return t;
+        }
+    }
+}

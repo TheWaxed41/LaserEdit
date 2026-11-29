@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using KSP.UI.Screens;
+using LaserEdit.Core;
+using UnityEngine;
+
+namespace LaserEdit
+{
+    /// <summary>
+    /// LaserEdit in the VAB and SPH: the toolbar button and window, the hotkeys, the gizmo hooks (GizmoHook), and which
+    /// part the Part tab edits (the last one right-clicked or picked up with the move/rotate tool).
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.EditorAny, false)]
+    internal sealed class LaserEditEditor : MonoBehaviour
+    {
+        const string HoverLock = "LaserEdit_window", TypingLock = "LaserEdit_typing";
+        static bool loggedHooks;
+
+        MainWindow window;
+        ApplicationLauncherButton button;
+        Texture2D icon;
+        bool hoverLocked, typingLocked;
+        readonly Dictionary<string, KeyCode> keyCodes = new Dictionary<string, KeyCode>(StringComparer.OrdinalIgnoreCase);
+
+        void Awake()
+        {
+            if (!loggedHooks)
+            {
+                loggedHooks = true;
+                EditorAccess.LogStatus();
+                foreach (var a in AssemblyLoader.loadedAssemblies)
+                    if (a.name == "EditorExtensionsRedux" || a.name == "PreciseEditor")
+                        Log.Warn(a.name + " is installed too: LaserEdit replaces it, and both change the move and rotate tools. Remove one of them.");
+            }
+            window = new MainWindow();
+            gameObject.AddComponent<GizmoHook>();
+            GameEvents.onPartActionUIShown.Add(OnPartActionShown);
+            GameEvents.onGUIApplicationLauncherReady.Add(AddButton);
+            GameEvents.onEditorPartDeleted.Add(OnPartDeleted);
+        }
+
+        void Start()
+        {
+            if (ApplicationLauncher.Ready) AddButton();
+        }
+
+        void OnDestroy()
+        {
+            GameEvents.onPartActionUIShown.Remove(OnPartActionShown);
+            GameEvents.onGUIApplicationLauncherReady.Remove(AddButton);
+            GameEvents.onEditorPartDeleted.Remove(OnPartDeleted);
+            if (button != null && ApplicationLauncher.Instance != null) ApplicationLauncher.Instance.RemoveModApplication(button);
+            if (icon != null) Destroy(icon);
+            Unlock();
+            var s = Settings.Current;
+            s.WindowPos = new Vector2(window.Rect.x, window.Rect.y);
+            s.Save();
+            PartMover.ForgetParts();
+        }
+
+        void AddButton()
+        {
+            if (button != null || ApplicationLauncher.Instance == null) return;
+            if (icon == null) icon = Style.Icon();
+            button = ApplicationLauncher.Instance.AddModApplication(() => SetVisible(true), () => SetVisible(false), null, null, null, null,
+                ApplicationLauncher.AppScenes.VAB | ApplicationLauncher.AppScenes.SPH, icon);
+            if (window.Visible) button.SetTrue(false);
+        }
+
+        void SetVisible(bool v)
+        {
+            window.Visible = v;
+            if (!v) { window.Capturing = null; Unlock(); }
+            if (button != null) { if (v) button.SetTrue(false); else button.SetFalse(false); }
+        }
+
+        void OnPartActionShown(UIPartActionWindow w, Part p)
+        {
+            if (p != null && HighLogic.LoadedSceneIsEditor) window.Target = p;
+        }
+
+        void OnPartDeleted(Part p)
+        {
+            if (window.Target == p) window.Target = null;
+        }
+
+        void Update()
+        {
+            var e = EditorLogic.fetch;
+            if (e == null) return;
+            var selected = EditorAccess.Selected(e);
+            if (selected != null && (e.EditorConstructionMode == ConstructionMode.Move || e.EditorConstructionMode == ConstructionMode.Rotate)
+                && e.ship != null && e.ship.Contains(selected))
+                window.Target = selected;
+            window.FlushTanks();
+            Hotkeys(e);
+            Locks();
+        }
+
+        // ---------------- Hotkeys ----------------
+
+        void Hotkeys(EditorLogic e)
+        {
+            if (window.Capturing != null || window.TextFocused) return;
+            // Like the stock snap key: not while a text field (ship name, a robotics window) has the keyboard or the editor is locked.
+            if (!InputLockManager.IsUnlocked(ControlTypes.EDITOR_SYM_SNAP_UI)) return;
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt) || Input.GetKey(KeyCode.AltGr);
+            var s = Settings.Current;
+            foreach (var kv in s.Keys)
+            {
+                var k = kv.Value;
+                if (k.IsNone || !Input.GetKeyDown(Code(k.Key)) || !k.Matches(k.Key, shift, ctrl, alt)) continue;
+                Run(kv.Key, s, e);
+                break;
+            }
+        }
+
+        KeyCode Code(string name)
+        {
+            if (!keyCodes.TryGetValue(name, out var c))
+            {
+                try { c = (KeyCode)Enum.Parse(typeof(KeyCode), name, true); }
+                catch { c = KeyCode.None; Log.Warn("Unknown key name in hotkeys: " + name); }
+                keyCodes[name] = c;
+            }
+            return c;
+        }
+
+        void Run(HotkeyAction a, Settings s, EditorLogic e)
+        {
+            switch (a)
+            {
+                case HotkeyAction.CycleSnapAngle:
+                case HotkeyAction.CycleSnapAngleBack:
+                    s.RotateSnap = Snap.NextAngle(s.RotateSnap, a == HotkeyAction.CycleSnapAngleBack);
+                    s.Save();
+                    Message($"Rotation snap {Snap.Format(s.RotateSnap)}°");
+                    break;
+                case HotkeyAction.ToggleGrid:
+                    s.GridMode = !s.GridMode;
+                    s.Save();
+                    Message(s.GridMode ? $"Grid mode on ({Snap.Format(s.GridSize)} m)" : $"Grid mode off (relative steps of {Snap.Format(s.MoveSnap)} m)");
+                    break;
+                case HotkeyAction.CenterVertical:
+                case HotkeyAction.CenterHorizontal:
+                case HotkeyAction.CenterHorizontalOther:
+                {
+                    var p = PartMover.UnderMouse();
+                    int axis = a == HotkeyAction.CenterVertical ? 1 : a == HotkeyAction.CenterHorizontal ? 2 : 0;
+                    if (p != null && PartMover.CenterOnParent(p, axis)) Message("Centred " + p.partInfo.title);
+                    else if (p != null) Message("Only surface-attached parts can be centred on their parent");
+                    break;
+                }
+                case HotkeyAction.Straighten:
+                {
+                    var p = PartMover.UnderMouse();
+                    if (p != null && p != EditorLogic.RootPart) { PartMover.Straighten(p, s.RotateSnap); Message($"Straightened {p.partInfo.title} to {Snap.Format(s.RotateSnap)}°"); }
+                    break;
+                }
+                case HotkeyAction.ToggleWindow:
+                    SetVisible(!window.Visible);
+                    break;
+            }
+        }
+
+        static void Message(string text) => ScreenMessages.PostScreenMessage("LaserEdit: " + text, 2f, ScreenMessageStyle.UPPER_CENTER);
+
+        // ---------------- Input locks ----------------
+
+        /// <summary>While the mouse is over the window the editor ignores clicks; while one of its fields has the
+        /// keyboard the editor ignores keys (WASD would rotate a part).</summary>
+        void Locks()
+        {
+            bool over = window.Visible && window.Rect.Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
+            if (over != hoverLocked)
+            {
+                hoverLocked = over;
+                if (over) InputLockManager.SetControlLock(ControlTypes.EDITOR_LOCK | ControlTypes.EDITOR_ICON_PICK | ControlTypes.EDITOR_PAD_PICK_PLACE, HoverLock);
+                else InputLockManager.RemoveControlLock(HoverLock);
+            }
+            bool typing = window.Visible && (window.TextFocused || window.Capturing != null);
+            if (typing != typingLocked)
+            {
+                typingLocked = typing;
+                if (typing) InputLockManager.SetControlLock(ControlTypes.KEYBOARDINPUT | ControlTypes.EDITOR_GIZMO_TOOLS | ControlTypes.EDITOR_SYM_SNAP_UI
+                    | ControlTypes.EDITOR_UNDO_REDO | ControlTypes.EDITOR_MODE_SWITCH | ControlTypes.CAMERACONTROLS, TypingLock);
+                else InputLockManager.RemoveControlLock(TypingLock);
+            }
+        }
+
+        void Unlock()
+        {
+            InputLockManager.RemoveControlLock(HoverLock);
+            InputLockManager.RemoveControlLock(TypingLock);
+            hoverLocked = typingLocked = false;
+        }
+
+        void OnGUI()
+        {
+            if (!window.Visible) return;
+            var ev = Event.current;
+            window.CaptureKey(ev);
+            // A click outside the window takes the keyboard away from its fields (which applies what was typed).
+            if (ev.type == EventType.MouseDown && !window.Rect.Contains(ev.mousePosition) && window.TextFocused) window.Blur();
+            window.Draw();
+        }
+    }
+}
