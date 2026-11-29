@@ -1,5 +1,11 @@
 # LaserEdit changelog
 
+## 0.1.1
+
+- The window follows KSP's UI scale setting, with larger text.
+- Fixed the squashed window: the title no longer sits on the tabs, and the tab's contents get their full height
+  (scrolling only when they don't fit on screen). Wrapped hints no longer overlap the rows below them.
+
 ## 0.1.0
 
 First version: the editor tools.

@@ -173,7 +173,7 @@ namespace LaserEdit
         /// keyboard the editor ignores keys (WASD would rotate a part).</summary>
         void Locks()
         {
-            bool over = window.Visible && window.Rect.Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
+            bool over = window.Contains(new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y));
             if (over != hoverLocked)
             {
                 hoverLocked = over;
@@ -203,7 +203,7 @@ namespace LaserEdit
             var ev = Event.current;
             window.CaptureKey(ev);
             // A click outside the window takes the keyboard away from its fields (which applies what was typed).
-            if (ev.type == EventType.MouseDown && !window.Rect.Contains(ev.mousePosition) && window.TextFocused) window.Blur();
+            if (ev.type == EventType.MouseDown && !window.Contains(ev.mousePosition) && window.TextFocused) window.Blur();
             window.Draw();
         }
     }

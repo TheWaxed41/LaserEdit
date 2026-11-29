@@ -12,7 +12,9 @@ namespace LaserEdit
     /// </summary>
     internal sealed class MainWindow
     {
-        const float Width = 440, LabelW = 150, FieldW = 74;
+        const float Width = 470, LabelW = 130, FieldW = 70, TitleH = 30;
+        const float HintW = Width - 32;            // full-width wrapped text (explicit widths keep IMGUI from overlapping rows)
+        const float RowHintW = Width - LabelW - 40; // a hint under a row's controls
         static readonly string[] TabNames = { "Information", "Global", "Part" };
         static readonly string Version = typeof(MainWindow).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
@@ -25,6 +27,13 @@ namespace LaserEdit
         public bool TextFocused;             // one of our text fields has the keyboard
         bool tanksDirty;
         Vector2 scroll;
+        float contentH;                      // the current tab's height, measured last repaint
+
+        /// <summary>KSP's UI scale (Settings > Graphics > UI Scale); the whole window is drawn scaled by it.</summary>
+        public static float Scale => Mathf.Clamp(GameSettings.UI_SCALE, 0.5f, 3f);
+
+        /// <summary>Whether a point in GUI coordinates (y down, unscaled screen pixels) is over the window.</summary>
+        public bool Contains(Vector2 guiPoint) => Visible && Rect.Contains(guiPoint / Scale);
 
         readonly Dictionary<string, string> buffers = new Dictionary<string, string>();
         readonly HashSet<string> bad = new HashSet<string>();
@@ -34,17 +43,23 @@ namespace LaserEdit
         public MainWindow()
         {
             var s = Settings.Current;
-            Rect = new Rect(s.WindowPos.x >= 0 ? s.WindowPos.x : Screen.width - Width - 60, s.WindowPos.y >= 0 ? s.WindowPos.y : 90, Width, 100);
+            Rect = new Rect(s.WindowPos.x >= 0 ? s.WindowPos.x : Screen.width / Scale - Width - 60, s.WindowPos.y >= 0 ? s.WindowPos.y : 90, Width, 100);
         }
 
         public void Draw()
         {
             if (!Visible) return;
             GUI.skin = Style.Skin;
-            // Keep the window on screen (resolution changes, a saved position from a bigger screen).
-            Rect.x = Mathf.Clamp(Rect.x, 0, Mathf.Max(0, Screen.width - Rect.width));
-            Rect.y = Mathf.Clamp(Rect.y, 0, Mathf.Max(0, Screen.height - 60));
-            Rect = GUILayout.Window(0x1A5E7ED1, Rect, DrawWindow, "LaserEdit " + Version, Style.Skin.window, GUILayout.Width(Width));
+            float sc = Scale;
+            var matrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(sc, sc, 1));
+            // Keep the window on screen (resolution or UI scale changes, a saved position from a bigger screen).
+            float sw = Screen.width / sc, sh = Screen.height / sc;
+            Rect.x = Mathf.Clamp(Rect.x, 0, Mathf.Max(0, sw - Width));
+            Rect.y = Mathf.Clamp(Rect.y, 0, Mathf.Max(0, sh - 60));
+            Rect.height = 0; // GUILayout.Window fits the content (it never shrinks a rect that's too tall)
+            Rect = GUILayout.Window(0x1A5E7ED1, Rect, DrawWindow, GUIContent.none, Style.Skin.window, GUILayout.Width(Width));
+            GUI.matrix = matrix;
             GUI.skin = null;
         }
 
@@ -52,30 +67,37 @@ namespace LaserEdit
         {
             GUI.skin = Style.Skin; // window functions run after OnGUI has put the skin back
             var s = Settings.Current;
-            if (GUI.Button(new Rect(Rect.width - 26, 5, 20, 18), "x", Style.Close)) { Visible = false; Blur(); }
+            // The title is drawn here, not by the window style (which would put it inside the padding, over the tabs).
+            GUI.Label(new Rect(12, 6, Width - 60, TitleH - 8), "LaserEdit " + Version, Style.Title);
+            if (GUI.Button(new Rect(Width - 30, 7, 22, 20), "x", Style.Close)) { Visible = false; Blur(); }
 
             GUILayout.BeginHorizontal();
             for (int i = 0; i < TabNames.Length; i++)
                 if (GUILayout.Button(TabNames[i], s.Tab == i ? Style.TabOn : Style.Tab, GUILayout.ExpandWidth(false)))
                 {
-                    if (s.Tab != i) { Blur(); s.Tab = i; s.Save(); }
+                    if (s.Tab != i) { Blur(); s.Tab = i; s.Save(); scroll = Vector2.zero; contentH = 0; }
                 }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             Rule();
 
-            float maxH = Mathf.Max(200, Screen.height - Rect.y - 90);
-            scroll = GUILayout.BeginScrollView(scroll, false, false, GUILayout.MaxHeight(Mathf.Min(620, maxH)));
+            // The scroll view gets an explicit height: the tab's measured height, up to what fits on screen.
+            float maxH = Mathf.Clamp(Screen.height / Scale - Rect.y - 110, 150, 640);
+            float h = Mathf.Min(contentH > 0 ? contentH : 300, maxH);
+            scroll = GUILayout.BeginScrollView(scroll, false, false, GUILayout.Height(h));
+            GUILayout.BeginVertical(GUILayout.Width(Width - 40));
             switch (s.Tab)
             {
                 case 0: InformationTab(); break;
                 case 1: GlobalTab(s); break;
                 default: PartTab(s); break;
             }
+            GUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint) contentH = GUILayoutUtility.GetLastRect().height + 6;
             GUILayout.EndScrollView();
             TrackFocus();
             if (Event.current.type == EventType.Repaint && !string.IsNullOrEmpty(GUI.tooltip)) Tooltip(GUI.tooltip);
-            GUI.DragWindow(new Rect(0, 0, Rect.width - 30, 26));
+            GUI.DragWindow(new Rect(0, 0, Width - 34, TitleH));
         }
 
         // ---------------- Information ----------------
@@ -86,7 +108,7 @@ namespace LaserEdit
             GUILayout.Label("Delta-v and ISP per stage (in and out of the atmosphere), wet and dry mass, TWR, drag and its " +
                 "speed graph, maximum speed in level flight and straight up, angular acceleration (reaction wheels, RCS, " +
                 "control surfaces), and the centres of mass, lift and thrust, for any planet and altitude, arrive in " +
-                "LaserEdit 0.2.0.", Style.Hint);
+                "LaserEdit 0.2.0.", Style.Hint, GUILayout.Width(HintW));
         }
 
         // ---------------- Global ----------------
@@ -136,7 +158,7 @@ namespace LaserEdit
                 if (v != s.UnlimitedOffset) { s.UnlimitedOffset = v; s.Save(); }
             });
             if (!EditorAccess.CanHookMove)
-                GUILayout.Label("The move tool hooks aren't available in this KSP version (see KSP.log): stock snapping applies.", Style.Hint);
+                GUILayout.Label("The move tool hooks aren't available in this KSP version (see KSP.log): stock snapping applies.", Style.Hint, GUILayout.Width(HintW));
 
             CraftSection();
             TanksSection();
@@ -148,7 +170,7 @@ namespace LaserEdit
             var ship = EditorLogic.fetch != null ? EditorLogic.fetch.ship : null;
             GUILayout.Label("Joints (all parts)", Style.Section);
             if (!GameSettings.ADVANCED_TWEAKABLES)
-                GUILayout.Label("Rigid attachment and autostruts are advanced tweakables: turn those on in KSP's settings to see them on parts.", Style.Hint);
+                GUILayout.Label("Rigid attachment and autostruts are advanced tweakables: turn those on in KSP's settings to see them on parts.", Style.Hint, GUILayout.Width(HintW));
             Row("Rigid attachment", "", () =>
             {
                 if (GUILayout.Button("All on")) CraftTools.SetRigid(ship, true);
@@ -168,8 +190,8 @@ namespace LaserEdit
             var ship = EditorLogic.fetch != null ? EditorLogic.fetch.ship : null;
             GUILayout.Label("Tanks", Style.Section);
             var totals = CraftTools.Resources(ship);
-            if (totals.Count == 0) { GUILayout.Label("No resources on this craft.", Style.Hint); return; }
-            GUILayout.Label("Every tank holding a resource is set to the same fill.", Style.Hint);
+            if (totals.Count == 0) { GUILayout.Label("No resources on this craft.", Style.Hint, GUILayout.Width(HintW)); return; }
+            GUILayout.Label("Every tank holding a resource is set to the same fill.", Style.Hint, GUILayout.Width(HintW));
             foreach (var t in totals)
             {
                 GUILayout.BeginHorizontal();
@@ -209,7 +231,7 @@ namespace LaserEdit
         {
             GUILayout.Label("Hotkeys", Style.Section);
             GUILayout.Label("Click a key, then press the new one (with Shift/Ctrl/Alt if wanted). Esc cancels, Backspace clears. " +
-                "Point at a name for what it does.", Style.Hint);
+                "Point at a name for what it does.", Style.Hint, GUILayout.Width(HintW));
             foreach (HotkeyAction a in Enum.GetValues(typeof(HotkeyAction)))
             {
                 GUILayout.BeginHorizontal();
@@ -252,14 +274,14 @@ namespace LaserEdit
             if (Target == null)
             {
                 GUILayout.Label("Part settings", Style.Section);
-                GUILayout.Label("Right-click a part (or pick it up with the move or rotate tool) to edit it here.", Style.Hint);
+                GUILayout.Label("Right-click a part (or pick it up with the move or rotate tool) to edit it here.", Style.Hint, GUILayout.Width(HintW));
                 return;
             }
             var part = Target;
             bool root = part == EditorLogic.RootPart;
             GUILayout.Label(part.partInfo != null ? part.partInfo.title : part.name, Style.Section);
             if (part.symmetryCounterparts.Count > 0)
-                GUILayout.Label($"In symmetry with {part.symmetryCounterparts.Count} other part{(part.symmetryCounterparts.Count == 1 ? "" : "s")}: they follow.", Style.Hint);
+                GUILayout.Label($"In symmetry with {part.symmetryCounterparts.Count} other part{(part.symmetryCounterparts.Count == 1 ? "" : "s")}: they follow.", Style.Hint, GUILayout.Width(HintW));
 
             Row("Relative to", root ? "The root part is placed in the hangar's axes" : s.CraftFrame ? "The root part's origin and axes" : "The parent part's origin and axes", () =>
             {
@@ -298,7 +320,7 @@ namespace LaserEdit
                     GUILayout.Label("± " + Snap.Format(turn) + "°", Style.Small);
                 });
             }
-            GUILayout.Label("Angles are Unity's (Z, then X, then Y). Buttons step by the snap values; Shift for fine steps.", Style.Hint);
+            GUILayout.Label("Angles are Unity's (Z, then X, then Y). Buttons step by the snap values; Shift for fine steps.", Style.Hint, GUILayout.Width(HintW));
 
             GUILayout.Label("Move/rotate tool location", Style.Header);
             var cur = PartMover.AnchorOf(part);
@@ -308,13 +330,13 @@ namespace LaserEdit
                 for (int c = 0; c < 4; c++)
                 {
                     var a = ToolAnchors.All[row * 4 + c];
-                    if (GUILayout.Button(a.ToString(), a == cur ? Style.On : GUI.skin.button, GUILayout.Width((Width - 40) / 4)))
+                    if (GUILayout.Button(a.ToString(), a == cur ? Style.On : GUI.skin.button, GUILayout.Width((Width - 60) / 4)))
                         PartMover.SetAnchor(part, a);
                 }
                 GUILayout.EndHorizontal();
             }
             GUILayout.Label("Auto is stock (move tool at the part's origin, rotate tool where it's attached). The others are on the " +
-                "part's box in its own axes: Top/Bottom along its length, Left/Right, Front/Back. Kept until you leave the editor.", Style.Hint);
+                "part's box in its own axes: Top/Bottom along its length, Left/Right, Front/Back. Kept until you leave the editor.", Style.Hint, GUILayout.Width(HintW));
         }
 
         // ---------------- Helpers ----------------
@@ -325,7 +347,7 @@ namespace LaserEdit
             var m = Event.current.mousePosition;
             var c = new GUIContent(text);
             float w = Mathf.Min(Style.Hint.CalcSize(c).x + 12, 260), h = Style.Hint.CalcHeight(c, w - 12) + 8;
-            var r = new Rect(Mathf.Clamp(m.x + 12, 2, Rect.width - w - 2), m.y + 18, w, h);
+            var r = new Rect(Mathf.Clamp(m.x + 12, 2, Width - w - 2), m.y + 18, w, h);
             if (r.yMax > Rect.height - 2) r.y = m.y - h - 4;
             GUI.Box(r, GUIContent.none);
             GUI.Label(new Rect(r.x + 6, r.y + 4, w - 12, h - 8), text, Style.Hint);
@@ -348,7 +370,7 @@ namespace LaserEdit
             {
                 GUILayout.BeginHorizontal();
                 GUILayout.Space(LabelW + 4);
-                GUILayout.Label(hint, Style.Hint);
+                GUILayout.Label(hint, Style.Hint, GUILayout.Width(RowHintW));
                 GUILayout.EndHorizontal();
             }
         }

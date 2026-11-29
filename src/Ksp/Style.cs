@@ -15,7 +15,7 @@ namespace LaserEdit
             Bad = Hex(0xE5484D);
 
         static GUISkin skin;
-        public static GUIStyle On, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
+        public static GUIStyle Title, On, Header, Hint, Small, Tab, TabOn, Close, FieldBad, Value, Section;
 
         public static GUISkin Skin { get { if (skin == null) Build(); return skin; } }
 
@@ -32,16 +32,18 @@ namespace LaserEdit
 
             s.window = Make(b.window, window, window, window, Accent);
             s.window.onNormal.background = window;
-            s.window.fontStyle = FontStyle.Bold; s.window.alignment = TextAnchor.UpperLeft;
-            s.window.padding = new RectOffset(12, 12, 28, 10); s.window.contentOffset = new Vector2(0, -2);
+            // No title text from the style (MainWindow draws it): the top padding leaves room for it.
+            s.window.padding = new RectOffset(12, 12, 32, 10); s.window.contentOffset = Vector2.zero;
             s.box = Make(b.box, panel, panel, panel, Ink);
             s.button = Make(b.button, button, hover, down, Ink);
-            s.button.padding = new RectOffset(8, 8, 3, 3); s.button.margin = new RectOffset(2, 2, 2, 2);
-            s.label = new GUIStyle(b.label) { wordWrap = false };
+            s.button.padding = new RectOffset(8, 8, 4, 4); s.button.margin = new RectOffset(2, 2, 2, 2);
+            s.button.fontSize = 13; s.button.alignment = TextAnchor.MiddleCenter; s.button.wordWrap = false;
+            // Explicit sizes: KSP's IMGUI skin is small, and the whole window is scaled by the UI scale anyway.
+            s.label = new GUIStyle(b.label) { wordWrap = false, fontSize = 13, padding = new RectOffset(2, 2, 4, 4), margin = new RectOffset(2, 2, 2, 2) };
             Text(s.label, Ink);
             s.textField = Make(b.textField, field, field, fieldFocus, Ink);
             s.textField.focused.background = fieldFocus; Text(s.textField, Ink);
-            s.textField.padding = new RectOffset(5, 5, 3, 3);
+            s.textField.padding = new RectOffset(5, 5, 4, 4); s.textField.fontSize = 13; s.textField.margin = new RectOffset(2, 2, 2, 2);
             s.toggle = new GUIStyle(b.toggle);
             s.toggle.normal.background = s.toggle.hover.background = s.toggle.active.background = Box(14, 3, Button, FieldLine);
             s.toggle.onNormal.background = s.toggle.onHover.background = s.toggle.onActive.background = Box(14, 3, Accent, Accent);
@@ -63,24 +65,26 @@ namespace LaserEdit
             s.settings.selectionColor = new Color(Accent.r, Accent.g, Accent.b, 0.45f);
             s.settings.cursorColor = Color.white;
 
+            Title = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(0, 0, 0, 0) };
+            Text(Title, Accent);
             On = new GUIStyle(s.button);
             On.normal.background = On.focused.background = On.active.background = accent; On.hover.background = accentHover;
             Text(On, OnAccent);
-            Header = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 13, margin = new RectOffset(2, 2, 10, 3) };
+            Header = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 13, margin = new RectOffset(2, 2, 10, 2) };
             Text(Header, Accent);
-            Section = new GUIStyle(Header) { margin = new RectOffset(2, 2, 4, 3) };
-            Hint = new GUIStyle(s.label) { fontSize = 11, wordWrap = true };
+            Section = new GUIStyle(Header) { fontSize = 14, margin = new RectOffset(2, 2, 8, 2) };
+            Hint = new GUIStyle(s.label) { fontSize = 12, wordWrap = true, padding = new RectOffset(2, 2, 1, 4) };
             Text(Hint, Soft);
-            Small = new GUIStyle(s.label) { fontSize = 11 };
+            Small = new GUIStyle(s.label) { fontSize = 12 };
             Text(Small, Soft);
             Value = new GUIStyle(s.label) { alignment = TextAnchor.MiddleRight };
-            Tab = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(10, 10, 4, 6) };
+            Tab = new GUIStyle(s.label) { fontStyle = FontStyle.Bold, fontSize = 13, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(10, 10, 5, 7), margin = new RectOffset(0, 4, 0, 2) };
             Text(Tab, Soft); Tab.hover.textColor = Ink;
             TabOn = new GUIStyle(Tab);
             Text(TabOn, Accent);
             TabOn.normal.background = TabOn.hover.background = TabOn.active.background = Underline();
             TabOn.border = new RectOffset(2, 2, 2, 4);
-            Close = new GUIStyle(s.button) { padding = new RectOffset(0, 0, 0, 1), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            Close = new GUIStyle(s.button) { padding = new RectOffset(0, 0, 0, 1), fontSize = 12, alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             FieldBad = new GUIStyle(s.textField);
             FieldBad.normal.background = FieldBad.focused.background = FieldBad.hover.background = fieldBad;
             skin = s;
