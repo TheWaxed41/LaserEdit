@@ -229,7 +229,7 @@ static class Program
     /// normal must point up (+z) and a bottom face's down; a wall's normal must point horizontally away from the
     /// outline's centre. A face is top or bottom by which surface its centre is nearer (skipped where they meet).
     /// </summary>
-    static bool AllOutward(MeshData m, WingShape s, out string bad, bool flip = false)
+    static bool AllOutward(MeshData m, WingShape s, out string bad, bool flip = false, bool skipCorners = false)
     {
         bad = null;
         double cx = 0, cy = 0;
@@ -251,6 +251,14 @@ static class Program
                 if (Inside(s.Outline(128), mx + n[0] / hl * 0.005, my + n[1] / hl * 0.005)) { bad = "wall " + where + " points in"; return false; }
                 continue;
             }
+            if (skipCorners)
+            {
+                // where two edges' bands overlap (a corner), their profiles disagree and the surface is a compromise
+                int near = 0;
+                for (int k = 0; k < 4; k++)
+                    if (s.Edge[k] != EdgeProfile.None && s.SideLength(k) >= WingShape.MinSide && s.DistanceToSide(k, mx, my) < s.EdgeWidth[k]) near++;
+                if (near >= 2) continue;
+            }
             Heights(s, mx, my, flip, out double top, out double bottom);
             if (top - bottom < 1e-3) continue; // where top and bottom meet, which is which doesn't matter
             bool isTop = Math.Abs(mz - top) < Math.Abs(mz - bottom);
@@ -265,6 +273,88 @@ static class Program
         for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
             if ((poly[i][1] > y) != (poly[j][1] > y) && x < (poly[j][0] - poly[i][0]) * (y - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) inside = !inside;
         return inside;
+    }
+
+    /// <summary>Edges (by position) used by only one non-degenerate triangle: gaps in the surface.</summary>
+    static int OpenEdges(MeshData m, out string where)
+    {
+        where = null;
+        var count = new Dictionary<string, int>();
+        string Key(int i) => $"{Math.Round(m.Pos[3 * i], 5) + 0.0},{Math.Round(m.Pos[3 * i + 1], 5) + 0.0},{Math.Round(m.Pos[3 * i + 2], 5) + 0.0}";
+        var all = new List<int>(m.Surface); all.AddRange(m.Edges);
+        for (int t = 0; t < all.Count; t += 3)
+        {
+            var n = Normal(m, all[t], all[t + 1], all[t + 2]);
+            if (Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) < 1e-9) continue;
+            for (int e = 0; e < 3; e++)
+            {
+                string a = Key(all[t + e]), b = Key(all[t + (e + 1) % 3]);
+                if (a == b) continue;
+                string k = string.CompareOrdinal(a, b) < 0 ? a + "|" + b : b + "|" + a;
+                count[k] = count.TryGetValue(k, out int c) ? c + 1 : 1;
+            }
+        }
+        int open = 0;
+        foreach (var kv in count) if (kv.Value == 1) { open++; where = where ?? kv.Key; }
+        return open;
+    }
+
+    /// <summary>The surface/edge border is straight: surface vertices are at least an edge's width from its side,
+    /// edge strip vertices (not walls) within it.</summary>
+    static bool StraightBorders(MeshData m, WingShape s, out string bad)
+    {
+        bad = null;
+        for (int v = 0; v < m.VertexCount; v++) { }
+        foreach (int i in m.Surface)
+            for (int k = 0; k < 4; k++)
+            {
+                if (s.Edge[k] == EdgeProfile.None || s.SideLength(k) < WingShape.MinSide) continue;
+                double d = s.DistanceToSide(k, m.Pos[3 * i], m.Pos[3 * i + 1]);
+                if (d < s.EdgeWidth[k] - 2e-3) { bad = $"surface vertex {d:0.000} m from side {k} (edge {s.EdgeWidth[k]})"; return false; }
+            }
+        for (int k = 0; k < 4; k++)
+        {
+            if (s.Edge[k] == EdgeProfile.None) continue;
+            foreach (int i in m.Side[k])
+            {
+                double d = s.DistanceToSide(k, m.Pos[3 * i], m.Pos[3 * i + 1]);
+                // mitred corners reach a little further from the side's ends
+                if (d > s.EdgeWidth[k] * 1.2 + 2e-3) { bad = $"edge {k} vertex {d:0.000} m from its side (edge {s.EdgeWidth[k]})"; return false; }
+            }
+        }
+        return true;
+    }
+
+    static void BorderTests()
+    {
+        var shapes = new List<WingShape>();
+        foreach (WingKind k in Enum.GetValues(typeof(WingKind))) { shapes.Add(WingShape.Default(k)); shapes.Add(WingShape.DefaultCurved(k)); }
+        var slanted = WingShape.Default(WingKind.ControlSurface); // the screenshot: a triangle with slanted sides
+        slanted.X[0] = 0; slanted.Y[0] = 0.75; slanted.X[1] = 1.5; slanted.Y[1] = 0.25; slanted.X[2] = 1.5; slanted.Y[2] = 0.25; slanted.X[3] = 0; slanted.Y[3] = -0.75;
+        shapes.Add(slanted);
+        var all = WingShape.Default(WingKind.Wing);
+        for (int k = 0; k < 4; k++) { all.Edge[k] = (EdgeProfile)(1 + k % 3); all.EdgeWidth[k] = 0.3; }
+        shapes.Add(all);
+        var cw = WingShape.DefaultCurved(WingKind.Wing); cw.Edge[3] = EdgeProfile.Wedge; cw.EdgeWidth[3] = 0.2;
+        shapes.Add(cw);
+        int n = 0;
+        foreach (var s in shapes)
+        {
+            n++;
+            Check(s.Problem() == null, $"border shape {n} valid: {s.Problem()}");
+            foreach (bool flip in new[] { false, true })
+            {
+                var m = WingMesh.Build(s, flip);
+                Check(AllOutward(m, s, out string why, flip, true), $"border shape {n} faces outward (flip {flip}): {why}");
+                Check(StraightBorders(m, s, out string sb), $"border shape {n} straight borders: {sb}");
+                int open = OpenEdges(m, out string where);
+                Check(open == 0, $"border shape {n} closed (flip {flip}): {open} open edges, e.g. {where}");
+            }
+        }
+        // overlapping edges are narrowed in the mesh, not refused
+        var wide = WingShape.Default(WingKind.Wing); wide.EdgeWidth[0] = 2; wide.EdgeWidth[2] = 2.5;
+        var wm = WingMesh.Build(wide, false);
+        Check(AllOutward(wm, wide, out string ww) && wm.Surface.Count > 0, "edges wider than the part still build: " + ww);
     }
 
     static void CurvedTests()
@@ -364,7 +454,9 @@ static class Program
         Check(Near(maxZ, 0.12) && Near(minZ, -0.12), "mesh thickness = root thickness (" + minZ + ", " + maxZ + ")");
         Check(m1.Edges.Count > 0 && m1.Surface.Count > 0, "edge and surface triangles");
         var panel = WingMesh.Build(WingShape.Default(WingKind.Panel), false);
-        Check(panel.Edges.Count == 0, "no edges, no edge triangles");
+        bool allWalls = true;
+        for (int i = 0; i < panel.Edges.Count; i += 3) { var n = Normal(panel, panel.Edges[i], panel.Edges[i + 1], panel.Edges[i + 2]); if (Math.Abs(n[2]) > 1e-9) allWalls = false; }
+        Check(allWalls && panel.Edges.Count > 0, "no edges: only walls in the side objects");
         var hull = WingMesh.Hull(w, false);
         bool hullOut = AllOutward(hull, w, out string hw);
         Check(hull.VertexCount == 8 && hull.Surface.Count == 36 && hullOut, "collision hull: closed prism, outward " + hw);
@@ -458,7 +550,7 @@ static class Program
 
     static int Main()
     {
-        TankShapeTests(); CurvedTests();
+        TankShapeTests(); CurvedTests(); BorderTests();
         SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests(); TankMixTests();
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;

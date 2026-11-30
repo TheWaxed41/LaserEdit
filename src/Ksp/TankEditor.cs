@@ -450,9 +450,14 @@ namespace LaserEdit
             else if (work.Points.Count < 2 && GUILayout.Button("Add a point")) AddPoint();
             GUILayout.Label("The side curves through the points (half-width: from the axis, in the side view).", Style.Hint, GUILayout.Width(PanelW));
 
-            GUILayout.Label("Colour", Style.Section);
-            ColourRow("Side", target.SideColor, c => target.SetColors(c, target.EndColor));
-            ColourRow("Ends", target.EndColor, c => target.SetColors(target.SideColor, c));
+            GUILayout.Label(target.TextureSwitch ? "Textures" : "Colour", Style.Section);
+            if (target.TextureSwitch)
+                GUILayout.Label("Textures Unlimited: choose the tank's texture in the part's menu (and its colours in its recolour window).", Style.Hint, GUILayout.Width(PanelW));
+            else
+            {
+                ColourRow("Side", target.SideColor, c => target.SetColors(c, target.EndColor));
+                ColourRow("Ends", target.EndColor, c => target.SetColors(target.SideColor, c));
+            }
 
             GUILayout.Label("Part", Style.Section);
             string stats = $"Volume {Units.Num(work.Volume())} m³, mass {Units.Mass(target.part.mass + target.part.GetResourceMass())}";

@@ -20,6 +20,9 @@ namespace LaserEdit
     public class ModuleLaserWing : PartModule, IPartMassModifier, IPartCostModifier
     {
         public const string HingeName = "LaserEdit_hinge";
+        /// <summary>The objects Textures Unlimited's sets name (configs/Patches/LaserEdit_TURD.cfg): the surface and
+        /// each side's edge (or wall).</summary>
+        public const string SurfaceName = "LaserEdit_surface", EdgePrefix = "LaserEdit_edge";
         public const string RootName = "LaserEdit_root", CtrlName = "LaserEdit_ctrl", MeshName = "LaserEdit_mesh", ColliderName = "LaserEdit_collider";
 
         [KSPField] public string kind = "Wing";
@@ -44,7 +47,8 @@ namespace LaserEdit
 
         Transform root, ctrl;
         GameObject meshObj, colliderObj;
-        Mesh mesh, hull;
+        readonly Mesh[] meshes = new Mesh[5]; // the surface, then each side's edge
+        Mesh hull;
         Material surfaceMat, edgeMat;
         float dragCubesAt = -1;
 
@@ -83,7 +87,7 @@ namespace LaserEdit
 
         void OnDestroy()
         {
-            if (mesh != null) Destroy(mesh);
+            foreach (var m in meshes) if (m != null) Destroy(m);
             if (hull != null) Destroy(hull);
             if (surfaceMat != null) Destroy(surfaceMat);
             if (edgeMat != null) Destroy(edgeMat);
@@ -233,13 +237,20 @@ namespace LaserEdit
             colliderObj = colT.gameObject;
             colliderObj.layer = part.gameObject.layer;
 
-            if (mesh == null) mesh = new Mesh { name = "LaserEdit wing" };
-            Fill(mesh, WingMesh.Build(Shape, mirrored), true);
-            var mf = Get<MeshFilter>(meshObj);
-            mf.sharedMesh = mesh;
-            var mr = Get<MeshRenderer>(meshObj);
+            var data = WingMesh.Build(Shape, mirrored);
             MakeMaterials();
-            mr.sharedMaterials = new[] { surfaceMat, edgeMat };
+            bool tu = TextureSwitch;
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                var t = Child(meshT, i == 0 ? SurfaceName : EdgePrefix + (i - 1), Vector3.zero);
+                t.gameObject.layer = part.gameObject.layer;
+                if (meshes[i] == null) meshes[i] = new Mesh { name = t.name };
+                FillPart(meshes[i], data, i == 0 ? data.Surface : data.Side[i - 1]);
+                Get<MeshFilter>(t.gameObject).sharedMesh = meshes[i];
+                var mr = Get<MeshRenderer>(t.gameObject);
+                // With Textures Unlimited's switch on the part, its materials stay (ours only until it applies one).
+                if (!tu || mr.sharedMaterial == null) mr.sharedMaterial = i == 0 ? surfaceMat : edgeMat;
+            }
 
             if (hull == null) hull = new Mesh { name = "LaserEdit wing hull" };
             Fill(hull, WingMesh.Hull(Shape, mirrored), false);
@@ -289,6 +300,35 @@ namespace LaserEdit
             return t;
         }
 
+        /// <summary>Textures Unlimited's texture switch is on this part (LaserEdit_TURD.cfg): it owns the materials,
+        /// and the shape window's colours don't apply.</summary>
+        public bool TextureSwitch => part != null && part.Modules.Contains("KSPTextureSwitch");
+
+        /// <summary>A mesh of some of the triangles (their vertices only), with normals and tangents.</summary>
+        internal static void FillPart(Mesh m, MeshData d, List<int> tris)
+        {
+            var map = new Dictionary<int, int>();
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var t = new int[tris.Count];
+            for (int i = 0; i < tris.Count; i++)
+            {
+                int k = tris[i];
+                if (!map.TryGetValue(k, out int n))
+                {
+                    n = v.Count; map[k] = n;
+                    v.Add(new Vector3((float)d.Pos[3 * k], (float)d.Pos[3 * k + 1], (float)d.Pos[3 * k + 2]));
+                    uv.Add(new Vector2((float)d.Uv[2 * k], (float)d.Uv[2 * k + 1]));
+                }
+                t[i] = n;
+            }
+            m.Clear();
+            m.SetVertices(v);
+            m.SetUVs(0, uv);
+            m.SetTriangles(t, 0);
+            m.RecalculateNormals();
+            m.RecalculateTangents();
+            m.RecalculateBounds();
+        }
+
         internal static void Fill(Mesh m, MeshData d, bool render)
         {
             int n = d.VertexCount;
@@ -326,9 +366,11 @@ namespace LaserEdit
                 if (shader == null) shader = Shader.Find("Diffuse");
                 surfaceMat = new Material(shader) { name = "LaserEdit surface" };
                 edgeMat = new Material(shader) { name = "LaserEdit edge" };
+                surfaceMat.mainTexture = WingTextures.Panel;
+                surfaceMat.mainTextureScale = new Vector2(2, 2); // UVs are metres / 4 (B9's surface tiles); the panels repeat every 2 m
+                edgeMat.mainTexture = WingTextures.Edge;
                 foreach (var m in new[] { surfaceMat, edgeMat })
                 {
-                    m.mainTexture = WingTextures.Panel;
                     if (m.HasProperty("_SpecColor")) m.SetColor("_SpecColor", new Color(0.35f, 0.35f, 0.35f));
                     if (m.HasProperty("_Shininess")) m.SetFloat("_Shininess", 0.35f);
                 }

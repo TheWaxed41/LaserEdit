@@ -1,5 +1,16 @@
 # LaserEdit changelog
 
+## 0.6.0
+
+- Edges have straight borders: each edge is its own strip along its side (mitred where two edges meet) and the flat
+  middle its own region, instead of a grid whose squares were coloured as edge or surface (the blocky borders on
+  slanted and curved sides).
+- Edges are textured along their length and round their profile (as B9 Procedural Wings' edges), with their own
+  built-in texture.
+- Textures Unlimited: with TURD's B9 Procedural Wings textures installed, B9's texture sets (default and
+  recolourable) for the surface, the edges and the tanks, switched in the part menu; Procedural Parts' metal too
+  when it's installed.
+
 ## 0.5.0
 
 Curved procedural parts (phase 5), by Bobleft Aerospace & Co.:

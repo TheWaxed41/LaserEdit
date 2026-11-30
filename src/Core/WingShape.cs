@@ -294,6 +294,44 @@ namespace LaserEdit.Core
             if (top < bottom) { double m = (top + bottom) / 2; top = bottom = m; }
         }
 
+        /// <summary>The patch parameters (u, v) of a point in the outline (Newton's method from the nearest of a
+        /// coarse grid of samples), clamped to 0-1.</summary>
+        public void Locate(double x, double y, out double u, out double v)
+        {
+            u = 0.5; v = 0.5;
+            double best = double.MaxValue;
+            const int g = 8;
+            for (int i = 0; i <= g; i++)
+                for (int j = 0; j <= g; j++)
+                {
+                    Point((double)i / g, (double)j / g, out double px, out double py);
+                    double d = (px - x) * (px - x) + (py - y) * (py - y);
+                    if (d < best) { best = d; u = (double)i / g; v = (double)j / g; }
+                }
+            // keep off the edges of the patch, where a collapsed side makes the Jacobian vanish
+            u = Math.Max(0.02, Math.Min(0.98, u)); v = Math.Max(0.02, Math.Min(0.98, v));
+            for (int it = 0; it < 30; it++)
+            {
+                Point(u, v, out double px, out double py);
+                double fx = px - x, fy = py - y;
+                if (fx * fx + fy * fy < 1e-14) break;
+                const double e = 1e-6;
+                Point(u + e, v, out double ax, out double ay); Point(u, v + e, out double bx, out double by);
+                double j11 = (ax - px) / e, j21 = (ay - py) / e, j12 = (bx - px) / e, j22 = (by - py) / e;
+                double det = j11 * j22 - j12 * j21;
+                if (Math.Abs(det) < 1e-12) break;
+                double du = (j22 * fx - j12 * fy) / det, dv = (-j21 * fx + j11 * fy) / det;
+                u = Math.Max(0, Math.Min(1, u - du)); v = Math.Max(0, Math.Min(1, v - dv));
+            }
+        }
+
+        /// <summary>The thickness at a point of the outline.</summary>
+        public double ThicknessAt(double x, double y)
+        {
+            Locate(x, y, out double u, out double v);
+            return Thickness(u, v);
+        }
+
         // ---------------- Validation ----------------
 
         /// <summary>Why this shape isn't allowed, or null: sizes within the limits, at most one side of zero length,
@@ -425,6 +463,8 @@ namespace LaserEdit.Core
         public readonly List<double> Pos = new List<double>();   // x, y, z per vertex
         public readonly List<double> Uv = new List<double>();    // u, v per vertex
         public readonly List<int> Surface = new List<int>(), Edges = new List<int>();
+        /// <summary>Wings: each side's edge strip (and its wall), also in Edges. One object each, for textures.</summary>
+        public readonly List<int>[] Side = { new List<int>(), new List<int>(), new List<int>(), new List<int>() };
         public int VertexCount => Pos.Count / 3;
 
         public int Add(double x, double y, double z, double u, double v)
@@ -440,68 +480,318 @@ namespace LaserEdit.Core
         /// <summary>Texture metres per UV unit (one texture tile covers this many metres).</summary>
         public const double UvScale = 2.0;
 
+        /// <summary>B9 Procedural Wings' edge texture layout: the strip wraps from the bottom's inner line, round the
+        /// outside, to the top's inner line over these v values; walls (sides without an edge) use the bar between
+        /// WallV0 and WallV1. One texture tile per metre along an edge, one per 4 m on the surface.</summary>
+        public const double WrapV0 = -0.573, WrapV1 = -0.077, WallV0 = 0.185, WallV1 = 0.425, SurfaceTile = 4, EdgeTile = 1;
+
         /// <summary>
-        /// The visible mesh: top and bottom surfaces on a grid that is dense inside the edge bands, and walls along
-        /// sides without an edge. flip mirrors it top to bottom (a mirror-symmetry counterpart). Triangles inside an
-        /// edge band go in Edges, the rest in Surface. Winding: Unity's (clockwise seen from outside).
+        /// The visible mesh, in regions with straight borders: the flat middle (Surface: a Coons grid inside the
+        /// edges' inner lines) and, per side, its edge strip between the outline and the inner line (mitred where two
+        /// edges meet) or, with no edge, its wall (Side[k]; all of them in Edges too). Heights come from
+        /// WingShape.Surface, so the regions meet without gaps. flip mirrors it top to bottom (a mirror-symmetry
+        /// counterpart). UVs: the surface in metres / SurfaceTile; edges along their length / EdgeTile and round the
+        /// profile (WrapV0-WrapV1); walls bottom to top (WallV0-WallV1).
         /// </summary>
-        public static MeshData Build(WingShape s, bool flip, int bandSteps = 6, int midSteps = 8)
+        public static MeshData Build(WingShape shape, bool flip, int bandSteps = 6, int midSteps = 12)
         {
+            var s = shape.Clone();
+            s.Normalize();
             var m = new MeshData();
-            if (s.Curved) midSteps = Math.Max(midSteps, 16);
-            var us = Samples(s, 3, 1, bandSteps, midSteps, true);
-            int nu = us.Count;
-            var grid = new List<double[]>[nu];
-            int nv = 0;
-            for (int i = 0; i < nu; i++)
+            const int N = WingShape.N;
+            bool ccw = s.SignedArea() >= 0;
+            double orient = ccw ? 1 : -1;
+
+            var zero = new bool[N];
+            for (int k = 0; k < N; k++) zero[k] = s.SideLength(k) < WingShape.MinSide;
+            int nu = midSteps, nv = s.Curved ? Math.Max(midSteps, 24) : midSteps;
+            int Count(int k) => k == 0 || k == 2 ? nu : nv;
+
+            // Outer polylines and the edge widths actually used (scaled down if the edges would overlap).
+            var outer = new List<double[]>[N];
+            for (int k = 0; k < N; k++) outer[k] = s.SidePolyline(k, 48); // the curve as DistanceToSide samples it
+            var w = new double[N];
+            for (int k = 0; k < N; k++) w[k] = !zero[k] && s.Edge[k] != EdgeProfile.None && s.EdgeWidth[k] > 0 ? s.EdgeWidth[k] : 0;
+            List<double[]>[] inner = null;
+            for (int attempt = 0; attempt < 40; attempt++)
             {
-                var vs = Samples(s, 0, 2, bandSteps, midSteps, false, us[i]);
-                nv = vs.Count;
-                grid[i] = new List<double[]>(nv);
-                foreach (var v in vs)
+                inner = InnerLines(outer, w, zero, orient);
+                if (InnerValid(outer, inner, zero, orient)) break;
+                for (int k = 0; k < N; k++) w[k] *= 0.85;
+                if (attempt == 39) { for (int k = 0; k < N; k++) w[k] = 0; inner = InnerLines(outer, w, zero, orient); }
+            }
+            for (int k = 0; k < N; k++) s.EdgeWidth[k] = w[k] > 0 ? w[k] : s.EdgeWidth[k];
+            for (int k = 0; k < N; k++) if (w[k] <= 0) s.Edge[k] = EdgeProfile.None;
+
+            // Resample each side, outer and inner together (same segment and fraction: the strip's quads stay straight).
+            var o = new double[N][][]; var inn = new double[N][][];
+            for (int k = 0; k < N; k++) Resample(outer[k], inner[k], Count(k), out o[k], out inn[k]);
+
+            double Z(double x, double y, bool top)
+            {
+                double t = s.ThicknessAt(x, y);
+                s.Surface(x, y, t, out double tp, out double bt);
+                double z = top ? tp : bt;
+                return flip ? -z : z;
+            }
+
+            // ---- the flat middle: a Coons grid over the four inner lines ----
+            var grid = new double[nu + 1, nv + 1][];
+            for (int i = 0; i <= nu; i++)
+                for (int j = 0; j <= nv; j++)
                 {
-                    s.Point(us[i], v, out double x, out double y);
-                    double t = s.Thickness(us[i], v);
-                    s.Surface(x, y, t, out double top, out double bottom);
-                    grid[i].Add(new[] { x, y, top, bottom, EdgeFactor(s, x, y) });
+                    double u = (double)i / nu, v = (double)j / nv;
+                    var B = inn[0][i]; var T = inn[2][nu - i]; var L = inn[3][nv - j]; var R = inn[1][j];
+                    var b0 = inn[0][0]; var b1 = inn[0][nu]; var t1 = inn[2][0]; var t0 = inn[2][nu];
+                    double x = (1 - v) * B[0] + v * T[0] + (1 - u) * L[0] + u * R[0] - ((1 - u) * (1 - v) * b0[0] + u * (1 - v) * b1[0] + u * v * t1[0] + (1 - u) * v * t0[0]);
+                    double y = (1 - v) * B[1] + v * T[1] + (1 - u) * L[1] + u * R[1] - ((1 - u) * (1 - v) * b0[1] + u * (1 - v) * b1[1] + u * v * t1[1] + (1 - u) * v * t0[1]);
+                    grid[i, j] = new[] { x, y, Z(x, y, true), Z(x, y, false) };
+                }
+            var top = new int[nu + 1, nv + 1]; var bot = new int[nu + 1, nv + 1];
+            for (int i = 0; i <= nu; i++)
+                for (int j = 0; j <= nv; j++)
+                {
+                    var g = grid[i, j];
+                    top[i, j] = m.Add(g[0], g[1], g[2], g[0] / SurfaceTile, g[1] / SurfaceTile);
+                    bot[i, j] = m.Add(g[0], g[1], g[3], g[0] / SurfaceTile, g[1] / SurfaceTile);
+                }
+            bool upTop = !flip == ccw;
+            for (int i = 0; i < nu; i++)
+                for (int j = 0; j < nv; j++)
+                {
+                    Quad(m.Surface, top[i, j], top[i + 1, j], top[i + 1, j + 1], top[i, j + 1], upTop);
+                    Quad(m.Surface, bot[i, j], bot[i + 1, j], bot[i + 1, j + 1], bot[i, j + 1], !upTop);
+                }
+
+            // ---- edge strips: along the side (a), from the outline (b = 0) to the inner line (b = bandSteps) ----
+            var fr = new double[bandSteps + 1];
+            for (int b = 0; b <= bandSteps; b++) fr[b] = 1 - Math.Cos((double)b / bandSteps * Math.PI / 2); // denser outside
+            // each strip's end lines (a = 0 and a = n), top and bottom heights, for the walls of neighbours
+            var stripPts = new double[N][,][];
+            for (int k = 0; k < N; k++)
+            {
+                if (zero[k] || w[k] <= 0) continue;
+                int n = Count(k);
+                var pts = new double[n + 1, bandSteps + 1][];
+                double along = 0;
+                for (int a = 0; a <= n; a++)
+                {
+                    if (a > 0) along += Dist(o[k][a], o[k][a - 1]);
+                    for (int b = 0; b <= bandSteps; b++)
+                    {
+                        double x = o[k][a][0] + (inn[k][a][0] - o[k][a][0]) * fr[b], y = o[k][a][1] + (inn[k][a][1] - o[k][a][1]) * fr[b];
+                        pts[a, b] = new[] { x, y, Z(x, y, true), Z(x, y, false), along };
+                    }
+                }
+                stripPts[k] = pts;
+                var it = new int[n + 1, bandSteps + 1]; var ib = new int[n + 1, bandSteps + 1];
+                for (int a = 0; a <= n; a++)
+                {
+                    // round the profile: bottom from the inner line out, then the top back in
+                    var cum = new double[2 * bandSteps + 2];
+                    double total = 0;
+                    var prof = new List<double[]>();
+                    for (int b = bandSteps; b >= 0; b--) prof.Add(new[] { pts[a, b][0], pts[a, b][1], pts[a, b][3] });
+                    for (int b = 0; b <= bandSteps; b++) prof.Add(new[] { pts[a, b][0], pts[a, b][1], pts[a, b][2] });
+                    for (int q = 1; q < prof.Count; q++) { total += Dist3(prof[q], prof[q - 1]); cum[q] = total; }
+                    double V(int q) => WrapV0 + (WrapV1 - WrapV0) * (total > 0 ? cum[q] / total : q / (double)(prof.Count - 1));
+                    for (int b = 0; b <= bandSteps; b++)
+                    {
+                        var p = pts[a, b];
+                        double uu = p[4] / EdgeTile;
+                        ib[a, b] = m.Add(p[0], p[1], p[3], uu, V(bandSteps - b));
+                        it[a, b] = m.Add(p[0], p[1], p[2], uu, V(bandSteps + 1 + b));
+                    }
+                }
+                for (int a = 0; a < n; a++)
+                    for (int b = 0; b < bandSteps; b++)
+                    {
+                        Quad(m.Side[k], it[a, b], it[a + 1, b], it[a + 1, b + 1], it[a, b + 1], upTop);
+                        Quad(m.Side[k], ib[a, b], ib[a + 1, b], ib[a + 1, b + 1], ib[a, b + 1], !upTop);
+                    }
+            }
+
+            // ---- walls on sides without an edge: along the side, through the neighbours' strip ends and the middle ----
+            for (int k = 0; k < N; k++)
+            {
+                if (zero[k] || w[k] > 0) continue;
+                var line = new List<double[]>(); // x, y, top z, bottom z
+                int p = Prev(k, zero), q = Next(k, zero);
+                if (stripPts[p] != null)
+                {
+                    int n = Count(p);
+                    for (int b = 0; b <= bandSteps; b++) line.Add(stripPts[p][n, b]);
+                }
+                foreach (var g in Boundary(grid, k, nu, nv)) line.Add(g);
+                if (stripPts[q] != null)
+                    for (int b = bandSteps; b >= 0; b--) line.Add(stripPts[q][0, b]);
+                double along = 0;
+                for (int i = 0; i + 1 < line.Count; i++)
+                {
+                    var pa = line[i]; var pb = line[i + 1];
+                    double len = Dist(pa, pb);
+                    if (len < 1e-9) continue;
+                    int a0 = m.Add(pa[0], pa[1], pa[3], along / EdgeTile, WallV0);
+                    int b0 = m.Add(pb[0], pb[1], pb[3], (along + len) / EdgeTile, WallV0);
+                    int b1 = m.Add(pb[0], pb[1], pb[2], (along + len) / EdgeTile, WallV1);
+                    int a1 = m.Add(pa[0], pa[1], pa[2], along / EdgeTile, WallV1);
+                    along += len;
+                    // outward is to the right of travel when the outline runs counter-clockwise
+                    if (ccw == flip) m.Side[k].AddRange(new[] { a0, b1, b0, a0, a1, b1 });
+                    else m.Side[k].AddRange(new[] { a0, b0, b1, a0, b1, a1 });
                 }
             }
-            // The v samples depend on u only through their band fractions; every row has the same count.
-            for (int side = 0; side < 2; side++)
-            {
-                bool topSide = side == 0;
-                var idx = new int[nu, nv];
-                for (int i = 0; i < nu; i++)
-                    for (int j = 0; j < nv; j++)
-                    {
-                        var g = grid[i][j];
-                        double z = topSide ? g[2] : g[3];
-                        if (flip) z = -z;
-                        idx[i, j] = m.Add(g[0], g[1], z, g[0] / UvScale, g[1] / UvScale);
-                    }
-                // Top seen from +z (or from -z when flipped); bottom the other way.
-                bool up = topSide != flip;
-                for (int i = 0; i + 1 < nu; i++)
-                    for (int j = 0; j + 1 < nv; j++)
-                    {
-                        int a = idx[i, j], b = idx[i + 1, j], c = idx[i + 1, j + 1], d = idx[i, j + 1];
-                        bool edge = grid[i][j][4] < 0.999 || grid[i + 1][j][4] < 0.999 || grid[i + 1][j + 1][4] < 0.999 || grid[i][j + 1][4] < 0.999;
-                        var list = edge ? m.Edges : m.Surface;
-                        Quad(list, a, b, c, d, Orientation(s) > 0 ? up : !up);
-                    }
-            }
-            // Walls along sides with no edge (their top and bottom don't meet).
-            Wall(m, s, grid, nu, nv, flip, 0);
-            Wall(m, s, grid, nu, nv, flip, 1);
-            Wall(m, s, grid, nu, nv, flip, 2);
-            Wall(m, s, grid, nu, nv, flip, 3);
+            for (int k = 0; k < N; k++) m.Edges.AddRange(m.Side[k]);
             return m;
         }
 
-        /// <summary>+1 if the corners go counter-clockwise seen from +z, -1 if clockwise.</summary>
-        static int Orientation(WingShape s)
+        static double Dist(double[] a, double[] b) => Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]));
+        static double Dist3(double[] a, double[] b) => Math.Sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+
+        static int Prev(int k, bool[] zero) { int p = (k + 3) % 4; while (zero[p]) p = (p + 3) % 4; return p; }
+        static int Next(int k, bool[] zero) { int q = (k + 1) % 4; while (zero[q]) q = (q + 1) % 4; return q; }
+
+        /// <summary>The middle grid's points along side k, in the side's direction (x, y, top z, bottom z).</summary>
+        static IEnumerable<double[]> Boundary(double[,][] g, int k, int nu, int nv)
         {
-            return s.SignedArea() >= 0 ? 1 : -1;
+            switch (k)
+            {
+                case 0: for (int i = 0; i <= nu; i++) yield return g[i, 0]; break;
+                case 1: for (int j = 0; j <= nv; j++) yield return g[nu, j]; break;
+                case 2: for (int i = nu; i >= 0; i--) yield return g[i, nv]; break;
+                default: for (int j = nv; j >= 0; j--) yield return g[0, j]; break;
+            }
+        }
+
+        /// <summary>Each side's inner line: its outline moved inward by its edge width (0: on the outline), each point
+        /// where neighbouring offset lines cross (mitres), within a side and with the neighbouring sides. A side of
+        /// zero length gets the single point where its neighbours' lines cross.</summary>
+        static List<double[]>[] InnerLines(List<double[]>[] outer, double[] w, bool[] zero, double orient)
+        {
+            const int N = WingShape.N;
+            // offset lines per segment: point and direction
+            var lines = new List<double[]>[N];
+            for (int k = 0; k < N; k++)
+            {
+                lines[k] = new List<double[]>();
+                if (zero[k]) continue;
+                var pl = outer[k];
+                for (int i = 0; i + 1 < pl.Count; i++)
+                {
+                    double dx = pl[i + 1][0] - pl[i][0], dy = pl[i + 1][1] - pl[i][1], len = Math.Sqrt(dx * dx + dy * dy);
+                    if (len < 1e-12) { dx = 1; dy = 0; len = 1; }
+                    dx /= len; dy /= len;
+                    double nx = -dy * orient, ny = dx * orient; // inward (left when counter-clockwise)
+                    lines[k].Add(new[] { pl[i][0] + nx * w[k], pl[i][1] + ny * w[k], dx, dy, nx, ny });
+                }
+            }
+            var result = new List<double[]>[N];
+            var trimEnd = new bool[N]; var trimStart = new bool[N];
+            for (int k = 0; k < N; k++)
+            {
+                result[k] = new List<double[]>();
+                if (zero[k]) continue;
+                var L = lines[k];
+                int p = Prev(k, zero), q = Next(k, zero);
+                var lp = lines[p][lines[p].Count - 1]; var lq = lines[q][0];
+                result[k].Add(Cross(lp, L[0], outer[k][0], w[k]));
+                for (int i = 1; i < L.Count; i++) result[k].Add(Cross(L[i - 1], L[i], outer[k][i], w[k]));
+                result[k].Add(Cross(L[L.Count - 1], lq, outer[k][outer[k].Count - 1], w[k]));
+                // A curved side's inner line can run past a neighbour's (a wide edge on a tight curve): trim it where it
+                // crosses the neighbour's offset line; the points past that collapse onto the crossing.
+                trimEnd[k] = Trim(result[k], lq, true);
+                trimStart[k] = Trim(result[k], lp, false);
+            }
+            // a trimmed end is where the neighbour's inner line starts too
+            for (int k = 0; k < N; k++)
+            {
+                if (zero[k]) continue;
+                int q = Next(k, zero);
+                if (trimEnd[k]) result[q][0] = result[k][result[k].Count - 1];
+                else if (trimStart[q]) result[k][result[k].Count - 1] = result[q][0];
+            }
+            for (int k = 0; k < N; k++)
+                if (zero[k])
+                {
+                    var pt = result[Prev(k, zero)][result[Prev(k, zero)].Count - 1];
+                    result[k].Add(pt); result[k].Add(pt);
+                }
+            return result;
+        }
+
+        /// <summary>Collapses the points of an inner line that lie outside a neighbour's offset line (line: point,
+        /// direction, inward normal) onto where the line crosses it; fromEnd: the next side's (checked from the end).</summary>
+        static bool Trim(List<double[]> pts, double[] line, bool fromEnd)
+        {
+            int n = pts.Count;
+            if (n < 3) return false;
+            double Side(double[] p) => (p[0] - line[0]) * line[4] + (p[1] - line[1]) * line[5];
+            // walk from the shared corner inward until a point is inside the neighbour's line
+            int first = fromEnd ? n - 2 : 1, step = fromEnd ? -1 : 1, last = fromEnd ? 0 : n - 1;
+            int i = first;
+            while (i != last && Side(pts[i]) < -1e-9) i += step;
+            if (i == first) return false;
+            // pts[i] is inside, pts[i - step] outside: the crossing between them
+            var a = pts[i]; var b = pts[i - step];
+            double sa = Side(a), sb = Side(b), f = sa / (sa - sb);
+            var c = new[] { a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f };
+            for (int j = i - step; j != (fromEnd ? n : -1); j -= step) pts[j] = c;
+            return true;
+        }
+
+        /// <summary>Where two offset lines cross; if they're parallel, the point offset straight in.</summary>
+        static double[] Cross(double[] a, double[] b, double[] at, double wk)
+        {
+            double den = a[2] * b[3] - a[3] * b[2];
+            if (Math.Abs(den) < 1e-6) return new[] { at[0] + b[4] * wk, at[1] + b[5] * wk };
+            double t = ((b[0] - a[0]) * b[3] - (b[1] - a[1]) * b[2]) / den;
+            return new[] { a[0] + a[2] * t, a[1] + a[3] * t };
+        }
+
+        /// <summary>The inner lines keep each segment's direction and the outline's turning sense (no edges overlap).</summary>
+        static bool InnerValid(List<double[]>[] outer, List<double[]>[] inner, bool[] zero, double orient)
+        {
+            var poly = new List<double[]>();
+            for (int k = 0; k < WingShape.N; k++)
+            {
+                if (zero[k]) continue;
+                for (int i = 0; i + 1 < outer[k].Count; i++)
+                {
+                    double ox = outer[k][i + 1][0] - outer[k][i][0], oy = outer[k][i + 1][1] - outer[k][i][1];
+                    double ix = inner[k][i + 1][0] - inner[k][i][0], iy = inner[k][i + 1][1] - inner[k][i][1];
+                    bool collapsed = ix * ix + iy * iy < 1e-14; // trimmed onto a neighbour's line
+                    if (!collapsed && ox * ix + oy * iy <= 1e-9 * Math.Max(1, ox * ox + oy * oy) && ox * ox + oy * oy > 1e-12) { LastInvalid = $"side {k} segment {i}"; return false; }
+                    poly.Add(inner[k][i]);
+                }
+            }
+            double area = 0;
+            for (int i = 0; i < poly.Count; i++) { int j = (i + 1) % poly.Count; area += poly[i][0] * poly[j][1] - poly[j][0] * poly[i][1]; }
+            if (!(area * orient > 1e-6)) { LastInvalid = "area"; return false; }
+            return true;
+        }
+
+        /// <summary>Why the last inner-line check failed (tests).</summary>
+        public static string LastInvalid;
+
+        /// <summary>Resamples a side's outline and inner line to n segments, evenly along the outline; each inner point
+        /// is on the inner segment that matches its outer segment, at the same fraction.</summary>
+        static void Resample(List<double[]> outer, List<double[]> inner, int n, out double[][] o, out double[][] inn)
+        {
+            o = new double[n + 1][]; inn = new double[n + 1][];
+            var cum = new double[outer.Count];
+            for (int i = 1; i < outer.Count; i++) cum[i] = cum[i - 1] + Dist(outer[i], outer[i - 1]);
+            double total = cum[outer.Count - 1];
+            int seg = 0;
+            for (int a = 0; a <= n; a++)
+            {
+                double target = total * a / n;
+                while (seg < outer.Count - 2 && cum[seg + 1] < target) seg++;
+                double segLen = cum[seg + 1] - cum[seg];
+                double f = segLen > 1e-12 ? Math.Max(0, Math.Min(1, (target - cum[seg]) / segLen)) : (double)a / n;
+                if (total <= 1e-12) f = (double)a / n;
+                o[a] = new[] { outer[seg][0] + (outer[seg + 1][0] - outer[seg][0]) * f, outer[seg][1] + (outer[seg + 1][1] - outer[seg][1]) * f };
+                inn[a] = new[] { inner[seg][0] + (inner[seg + 1][0] - inner[seg][0]) * f, inner[seg][1] + (inner[seg + 1][1] - inner[seg][1]) * f };
+            }
         }
 
         static void Quad(List<int> t, int a, int b, int c, int d, bool up)
@@ -510,94 +800,6 @@ namespace LaserEdit.Core
             // (a, b, c) faces +z (checked by the tests: every face points outward).
             if (up) { t.Add(a); t.Add(b); t.Add(c); t.Add(a); t.Add(c); t.Add(d); }
             else { t.Add(a); t.Add(c); t.Add(b); t.Add(a); t.Add(d); t.Add(c); }
-        }
-
-        /// <summary>0 at a side that has an edge, 1 outside every edge band.</summary>
-        static double EdgeFactor(WingShape s, double x, double y)
-        {
-            double f = 1;
-            for (int k = 0; k < WingShape.N; k++)
-            {
-                if (s.Edge[k] == EdgeProfile.None || !(s.EdgeWidth[k] > 0) || s.SideLength(k) < WingShape.MinSide) continue;
-                f = Math.Min(f, s.DistanceToSide(k, x, y) / s.EdgeWidth[k]);
-            }
-            return f;
-        }
-
-        static void Wall(MeshData m, WingShape s, List<double[]>[] grid, int nu, int nv, bool flip, int side)
-        {
-            if (s.Edge[side] != EdgeProfile.None && s.EdgeWidth[side] > 0) return;
-            if (s.SideLength(side) < WingShape.MinSide) return;
-            // The boundary row/column of the grid along that side, in corner order k -> k+1.
-            var pts = new List<double[]>();
-            switch (side)
-            {
-                case 0: for (int i = 0; i < nu; i++) pts.Add(grid[i][0]); break;             // leading: v = 0, root -> tip
-                case 1: for (int j = 0; j < nv; j++) pts.Add(grid[nu - 1][j]); break;        // tip: u = 1, leading -> trailing
-                case 2: for (int i = nu - 1; i >= 0; i--) pts.Add(grid[i][nv - 1]); break;   // trailing: v = 1, tip -> root
-                default: for (int j = nv - 1; j >= 0; j--) pts.Add(grid[0][j]); break;       // root: u = 0, trailing -> leading
-            }
-            double along = 0;
-            bool ccw = Orientation(s) > 0;
-            for (int k = 0; k + 1 < pts.Count; k++)
-            {
-                var p = pts[k]; var q = pts[k + 1];
-                double len = Math.Sqrt((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]));
-                if (len < 1e-9) continue;
-                double zt1 = flip ? -p[2] : p[2], zb1 = flip ? -p[3] : p[3], zt2 = flip ? -q[2] : q[2], zb2 = flip ? -q[3] : q[3];
-                int a = m.Add(p[0], p[1], zb1, along / WingMesh.UvScale, zb1 / WingMesh.UvScale);
-                int b = m.Add(q[0], q[1], zb2, (along + len) / WingMesh.UvScale, zb2 / WingMesh.UvScale);
-                int c = m.Add(q[0], q[1], zt2, (along + len) / WingMesh.UvScale, zt2 / WingMesh.UvScale);
-                int d = m.Add(p[0], p[1], zt1, along / WingMesh.UvScale, zt1 / WingMesh.UvScale);
-                along += len;
-                // Facing outward: with the outline counter-clockwise, outward is to the right of p -> q.
-                bool flipWinding = ccw == flip;
-                if (!flipWinding) { m.Surface.Add(a); m.Surface.Add(b); m.Surface.Add(c); m.Surface.Add(a); m.Surface.Add(c); m.Surface.Add(d); }
-                else { m.Surface.Add(a); m.Surface.Add(c); m.Surface.Add(b); m.Surface.Add(a); m.Surface.Add(d); m.Surface.Add(c); }
-            }
-        }
-
-        /// <summary>
-        /// Parameter samples across the patch in one direction (u: root side 3 to tip side 1; v: leading side 0 to
-        /// trailing side 2), dense inside the two sides' edge bands. The band fraction is the edge width over the
-        /// patch's length in that direction (at the given other parameter). Always the same count, for a regular grid.
-        /// </summary>
-        static List<double> Samples(WingShape s, int sideA, int sideB, int bandSteps, int midSteps, bool alongU, double other = 0.5)
-        {
-            double length;
-            if (alongU)
-            {
-                // span length: mean of the leading and trailing lines
-                length = (s.SideLength(0) + s.SideLength(2)) / 2;
-            }
-            else
-            {
-                s.Point(other, 0, out double x0, out double y0);
-                s.Point(other, 1, out double x1, out double y1);
-                length = Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
-            }
-            double fa = Band(s, sideA, length), fb = Band(s, sideB, length);
-            if (fa + fb > 0.98) { double k = 0.98 / (fa + fb); fa *= k; fb *= k; }
-            var list = new List<double>();
-            // Side A band: from 0, closer together near the outside (where round edges curve fastest).
-            for (int i = 0; i < bandSteps; i++)
-            {
-                double s01 = (double)i / bandSteps;
-                list.Add(fa * (1 - Math.Cos(s01 * Math.PI / 2)));
-            }
-            for (int i = 0; i <= midSteps; i++) list.Add(fa + (1 - fa - fb) * i / midSteps);
-            for (int i = bandSteps - 1; i >= 0; i--)
-            {
-                double s01 = (double)i / bandSteps;
-                list.Add(1 - fb * (1 - Math.Cos(s01 * Math.PI / 2)));
-            }
-            return list;
-        }
-
-        static double Band(WingShape s, int side, double length)
-        {
-            if (s.Edge[side] == EdgeProfile.None || !(s.EdgeWidth[side] > 0) || !(length > 0)) return 0;
-            return Math.Min(0.49, s.EdgeWidth[side] / length);
         }
 
         /// <summary>The collision hull: the outline at ±(corner thickness)/2, 8 points, as a closed convex prism

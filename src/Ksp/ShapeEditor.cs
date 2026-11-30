@@ -711,9 +711,14 @@ namespace LaserEdit
                 GUILayout.Label("The surface turns about this line, parallel to the span.", Style.Hint, GUILayout.Width(PanelW));
             }
 
-            GUILayout.Label("Colour", Style.Section);
-            ColourRow("Surface", target.SurfaceColor, c => target.SetColors(c, target.EdgeColor, false));
-            ColourRow("Edges", target.EdgeColor, c => target.SetColors(target.SurfaceColor, c, false));
+            GUILayout.Label(target.TextureSwitch ? "Textures" : "Colour", Style.Section);
+            if (target.TextureSwitch)
+                GUILayout.Label("Textures Unlimited: choose the surface's and the edges' textures in the part's menu (and their colours in its recolour window).", Style.Hint, GUILayout.Width(PanelW));
+            else
+            {
+                ColourRow("Surface", target.SurfaceColor, c => target.SetColors(c, target.EdgeColor, false));
+                ColourRow("Edges", target.EdgeColor, c => target.SetColors(target.SurfaceColor, c, false));
+            }
 
             GUILayout.Label("Part", Style.Section);
             string stats = $"Area {Units.Num(work.Area())} m², mass {Units.Mass(target.part.mass + target.part.GetResourceMass())}";

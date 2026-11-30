@@ -21,6 +21,36 @@ namespace LaserEdit
             }
         }
 
+        static Texture2D edge;
+
+        /// <summary>The edges' texture: plain metal with a faint lengthwise grain and a joint every metre (edge UVs run
+        /// one tile per metre along the edge; across it they wrap round the profile).</summary>
+        public static Texture2D Edge
+        {
+            get
+            {
+                if (edge != null) return edge;
+                const int S = 256;
+                edge = new Texture2D(S, S, TextureFormat.RGBA32, true) { name = "LaserEdit edges", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
+                var px = new Color[S * S];
+                for (int y = 0; y < S; y++)
+                    for (int x = 0; x < S; x++)
+                    {
+                        uint h = (uint)(y * 19349663 ^ (x / 16) * 83492791);
+                        h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+                        float v = 0.9f + 0.03f * ((h & 1023) / 1023f);
+                        float gloss = 0.5f;
+                        int d = Mathf.Min(x, S - x);
+                        if (d < 1) { v = 0.66f; gloss = 0.15f; }
+                        else if (d < 2) { v = 0.78f; gloss = 0.2f; }
+                        px[y * S + x] = new Color(v, v, v, gloss);
+                    }
+                edge.SetPixels(px);
+                edge.Apply(true, false);
+                return edge;
+            }
+        }
+
         static Texture2D MakePanel()
         {
             var t = new Texture2D(Size, Size, TextureFormat.RGBA32, true) { name = "LaserEdit panels", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };

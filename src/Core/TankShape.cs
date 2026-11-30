@@ -348,7 +348,7 @@ namespace LaserEdit.Core
                 {
                     s.Centre((double)(r - 1) / rings, out double px, out double py, out double pz);
                     double w0 = s.HalfWidthAt(s.Height * (r - 1) / rings), w1 = s.HalfWidthAt(s.Height * f);
-                    v += Math.Sqrt((cy - py) * (cy - py) + (w1 - w0) * (w1 - w0)) / WingMesh.UvScale;
+                    v += Math.Sqrt((cy - py) * (cy - py) + (w1 - w0) * (w1 - w0)) / WingMesh.SurfaceTile;
                 }
                 start[r] = m.VertexCount;
                 double u = 0;
@@ -359,7 +359,7 @@ namespace LaserEdit.Core
                     {
                         int pj = j - 1;
                         double dx = secs[r][jj, 0] - secs[r][pj, 0], dz = secs[r][jj, 1] - secs[r][pj, 1];
-                        u += Math.Sqrt(dx * dx + dz * dz) / WingMesh.UvScale;
+                        u += Math.Sqrt(dx * dx + dz * dz) / WingMesh.SurfaceTile;
                     }
                     m.Add(secs[r][jj, 0] + cx, cy, secs[r][jj, 1] + cz, u, v);
                 }
@@ -381,7 +381,7 @@ namespace LaserEdit.Core
                 int centre = m.Add(cx, cy, cz, 0.5, 0.5);
                 int first = m.VertexCount;
                 for (int j = 0; j < TankShape.Ring; j++)
-                    m.Add(secs[r][j, 0] + cx, cy, secs[r][j, 1] + cz, 0.5 + secs[r][j, 0] / WingMesh.UvScale, 0.5 + secs[r][j, 1] / WingMesh.UvScale);
+                    m.Add(secs[r][j, 0] + cx, cy, secs[r][j, 1] + cz, 0.5 + secs[r][j, 0] / WingMesh.SurfaceTile, 0.5 + secs[r][j, 1] / WingMesh.SurfaceTile);
                 for (int j = 0; j < TankShape.Ring; j++)
                 {
                     int a = first + j, bb = first + (j + 1) % TankShape.Ring;

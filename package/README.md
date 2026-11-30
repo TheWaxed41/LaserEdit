@@ -1,4 +1,4 @@
-# LaserEdit 0.5.0
+# LaserEdit 0.6.0
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -101,7 +101,11 @@ Construction): right-click, **Edit shape**.
 - Parts on the ends move with them as the tank changes; parts on the side stay on the surface.
 
 With B9 Procedural Wings installed, its parts are hidden from the part list (craft that use them still load).
-Textures from Textures Unlimited (the sets B9's wings use) are coming in a later version.
+**Textures.** Without Textures Unlimited the parts use LaserEdit's own panels, coloured in the shape window. With
+Textures Unlimited and TURD's B9 Procedural Wings textures (`GameData/TURD/TU_B9_ProcWings`), the parts' menus get
+texture switches instead: Surface and Edges on the wings, control surfaces and panels, Tank on the tanks. The options
+are B9's (Standard, Reinforced, LSRI, HSRI and their Alt versions, plain or recolourable "Bob Ross"), plus the
+Procedural Parts metal when Procedural Parts is installed; recolour them in TU's recolour window.
 
 ## Hotkeys
 

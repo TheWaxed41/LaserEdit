@@ -16,6 +16,9 @@ namespace LaserEdit
     public class ModuleLaserTank : PartModule, IPartMassModifier, IPartCostModifier
     {
         public const string RootName = "LaserEdit_root", MeshName = "LaserEdit_mesh", ColliderName = "LaserEdit_collider";
+        /// <summary>The objects Textures Unlimited's tank sets name (LaserEdit_TURD.cfg).</summary>
+        public const string SideName = "LaserEdit_tankside", EndsName = "LaserEdit_tankends";
+        public bool TextureSwitch => part != null && part.Modules.Contains("KSPTextureSwitch");
         /// <summary>Tank structure cost per m³ (stock FL-T400: about 316 funds dry for 2.3 m³).</summary>
         public const double TankCostPerM3 = 137;
         /// <summary>Structural tanks by outside area (stock Mk1 structural fuselage: 0.1 t and 70 funds for 9.8 m²).</summary>
@@ -35,7 +38,8 @@ namespace LaserEdit
         public TankShape Shape { get; private set; }
 
         GameObject meshObj, colliderObj;
-        Mesh mesh, hull;
+        readonly Mesh[] meshes = new Mesh[2]; // side, ends
+        Mesh hull;
         Material sideMat, endMat;
         float dragCubesAt = -1;
         double vol, area; // of Shape, worked out in Build
@@ -75,7 +79,7 @@ namespace LaserEdit
 
         void OnDestroy()
         {
-            if (mesh != null) Destroy(mesh);
+            foreach (var m in meshes) if (m != null) Destroy(m);
             if (hull != null) Destroy(hull);
             if (sideMat != null) Destroy(sideMat);
             if (endMat != null) Destroy(endMat);
@@ -260,12 +264,19 @@ namespace LaserEdit
             colliderObj = colT.gameObject;
             colliderObj.layer = part.gameObject.layer;
 
-            if (mesh == null) mesh = new Mesh { name = "LaserEdit tank" };
-            ModuleLaserWing.Fill(mesh, TankMesh.Build(Shape), true);
-            ModuleLaserWing.Get<MeshFilter>(meshObj).sharedMesh = mesh;
-            var mr = ModuleLaserWing.Get<MeshRenderer>(meshObj);
+            var data = TankMesh.Build(Shape);
             MakeMaterials();
-            mr.sharedMaterials = new[] { sideMat, endMat };
+            bool tu = part.Modules.Contains("KSPTextureSwitch");
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                var t = ModuleLaserWing.Child(meshT, i == 0 ? SideName : EndsName, Vector3.zero);
+                t.gameObject.layer = part.gameObject.layer;
+                if (meshes[i] == null) meshes[i] = new Mesh { name = t.name };
+                ModuleLaserWing.FillPart(meshes[i], data, i == 0 ? data.Surface : data.Edges);
+                ModuleLaserWing.Get<MeshFilter>(t.gameObject).sharedMesh = meshes[i];
+                var mr = ModuleLaserWing.Get<MeshRenderer>(t.gameObject);
+                if (!tu || mr.sharedMaterial == null) mr.sharedMaterial = i == 0 ? sideMat : endMat;
+            }
 
             if (hull == null) hull = new Mesh { name = "LaserEdit tank hull" };
             ModuleLaserWing.Fill(hull, TankMesh.Hull(Shape), false);
@@ -296,6 +307,7 @@ namespace LaserEdit
                 foreach (var m in new[] { sideMat, endMat })
                 {
                     m.mainTexture = WingTextures.Panel;
+                    m.mainTextureScale = new Vector2(2, 2); // UVs are metres / 4; the panels repeat every 2 m
                     if (m.HasProperty("_SpecColor")) m.SetColor("_SpecColor", new Color(0.35f, 0.35f, 0.35f));
                     if (m.HasProperty("_Shininess")) m.SetFloat("_Shininess", 0.35f);
                 }
