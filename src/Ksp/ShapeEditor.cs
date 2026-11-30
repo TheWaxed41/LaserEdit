@@ -26,7 +26,7 @@ namespace LaserEdit
         public Rect Rect;
         ModuleLaserWing target;
         WingShape work;
-        enum Pick { None, Corner, Side }
+        enum Pick { None, Corner, Side, Curve }
         Pick pick;
         int index;          // the picked corner or side
         string problem;
@@ -35,7 +35,7 @@ namespace LaserEdit
 
         // top view: centre (metres) and pixels per metre; the side view shares the chord scale
         double cx, cy, scale = 40;
-        enum Drag { None, Corner, Side, Thickness, SideThickness, Pivot, Pan }
+        enum Drag { None, Corner, Side, Thickness, SideThickness, Pivot, CurvePoint, Pan }
         Drag drag;
         Vector2 dragMouse;
         double dragCx, dragCy, dragX, dragY, dragZ;
@@ -173,24 +173,69 @@ namespace LaserEdit
         // corner on it, or nothing is picked; the leading or trailing side (thickness along the span, span across as
         // in the top view) when one of those is picked.
 
-        /// <summary>The side the lower view shows: 3 root, 1 tip (sections) or 0 leading, 2 trailing (along the side).</summary>
-        int ViewSide => pick == Pick.Side ? index : pick == Pick.Corner ? (index == 0 || index == 3 ? 3 : 1) : 3;
-        bool SectionView => ViewSide == 1 || ViewSide == 3;
+        /// <summary>The side the lower view shows: 3 root, 1 tip (sections; on curved parts 1 is the curve, seen along
+        /// its length) or 0 leading, 2 trailing (along the side).</summary>
+        int ViewSide => pick == Pick.Side ? index : pick == Pick.Curve ? 1 : pick == Pick.Corner ? (index == 0 || index == 3 ? 3 : 1) : 3;
+        bool CurveView => work.Curved && ViewSide == 1;
+        bool SectionView => ViewSide == 3 || (ViewSide == 1 && !work.Curved);
+
+        /// <summary>The thickness handles of the lower view: corner numbers, -2 the curve's middle.</summary>
+        int[] ViewHandles()
+        {
+            if (CurveView) return new[] { 1, -2, 2 };
+            int k = ViewSide;
+            return new[] { k, (k + 1) % WingShape.N };
+        }
+
+        static double GetT(WingShape s, int id) => id == -2 ? s.CT : s.T[id];
+        static void SetT(WingShape s, int id, double t)
+        {
+            if (id == -2) s.CT = t;
+            else if (s.Curved && id == 2) s.T[3] = t; // corner 2 follows corner 3
+            else s.T[id] = t;
+        }
 
         /// <summary>Thickness scale (pixels per metre): at least the top view's, more so the thickness fills about 60%.</summary>
         float SideZScale(float h)
         {
-            int k = ViewSide, j = (k + 1) % WingShape.N;
-            double maxT = Math.Max(work.T[k], work.T[j]);
+            double maxT = 0;
+            foreach (int id in ViewHandles()) maxT = Math.Max(maxT, GetT(work, id));
             return (float)Math.Max(scale, Math.Min(0.6 * h / Math.Max(maxT, 0.01), scale * 50));
         }
 
-        /// <summary>A point of the lower view: h the chord position y (sections) or the span position x (sides); z up.</summary>
+        /// <summary>A point of the lower view: h the chord position y (sections), the span position x (straight sides)
+        /// or the distance along the curve from its middle (curve); z up.</summary>
         Vector2 Side(Rect r, double h, double z, float zs)
-            => new Vector2(SectionView ? r.width / 2 - (float)((h - cy) * scale) : r.width / 2 + (float)((h - cx) * scale), r.height / 2 - (float)(z * zs));
+        {
+            float x = SectionView ? r.width / 2 - (float)((h - cy) * scale) : CurveView ? r.width / 2 + (float)(h * scale) : r.width / 2 + (float)((h - cx) * scale);
+            return new Vector2(x, r.height / 2 - (float)(z * zs));
+        }
 
-        /// <summary>Where corner i sits across the lower view.</summary>
-        double Across(int i) => SectionView ? work.Y[i] : work.X[i];
+        /// <summary>Where a handle sits across the lower view.</summary>
+        double Across(int id)
+        {
+            if (CurveView)
+            {
+                double len = CurveArc(1);
+                return id == 1 ? -len / 2 : id == 2 ? len / 2 : CurveArc(0.5) - len / 2;
+            }
+            return SectionView ? work.Y[id] : work.X[id];
+        }
+
+        /// <summary>Length along the curve from corner 1 to parameter v.</summary>
+        double CurveArc(double v, int steps = 48)
+        {
+            double len = 0;
+            work.CurvePoint(0, out double px, out double py, out _);
+            int n = Math.Max(1, (int)Math.Round(steps * v));
+            for (int i = 1; i <= n; i++)
+            {
+                work.CurvePoint(v * i / n, out double x, out double y, out _);
+                len += Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py));
+                px = x; py = y;
+            }
+            return len;
+        }
 
         string SideCaption()
         {
@@ -200,7 +245,7 @@ namespace LaserEdit
             {
                 case 0: what = "Leading side, along the span"; break;
                 case 2: what = "Trailing side, along the span"; break;
-                case 1: what = "Tip section, nose to the left"; break;
+                case 1: what = work.Curved ? "Curved side, along its length" : "Tip section, nose to the left"; break;
                 default: what = "Root section, nose to the left"; break;
             }
             string grid = $"grid {Units.Num(ThicknessStep(SideZScale(SideH)))} m";
@@ -238,7 +283,8 @@ namespace LaserEdit
                 {
                     int hit = HitCorner(local, m), hitSide;
                     if (hit >= 0) { Select(Pick.Corner, hit); drag = Drag.Corner; }
-                    else if (target.Kind == WingKind.ControlSurface && (PivotHandle(local) - m).magnitude < 9) drag = Drag.Pivot;
+                    else if (work.Curved && (Top(local, work.CX, work.CY) - m).magnitude < 9) { Select(Pick.Curve, 0); drag = Drag.CurvePoint; }
+                    else if (target.Kind == WingKind.ControlSurface && !work.Curved && (PivotHandle(local) - m).magnitude < 9) drag = Drag.Pivot;
                     else if ((hitSide = HitSide(local, m)) >= 0)
                     {
                         Select(Pick.Side, hitSide);
@@ -251,7 +297,7 @@ namespace LaserEdit
                 else { drag = Drag.Pan; dragMouse = m; dragCx = cx; dragCy = cy; }
                 ev.Use();
             }
-            else if (ev.type == EventType.MouseDrag && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.Pan))
+            else if (ev.type == EventType.MouseDrag && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.CurvePoint || drag == Drag.Pan))
             {
                 if (drag == Drag.Pan) { cx = dragCx - (m.x - dragMouse.x) / scale; cy = dragCy + (m.y - dragMouse.y) / scale; }
                 else
@@ -260,6 +306,7 @@ namespace LaserEdit
                     var c = work.Clone();
                     if (drag == Drag.Corner) { c.X[index] = Grid(x); c.Y[index] = Grid(y); }
                     else if (drag == Drag.Pivot) c.PivotY = Grid(y);
+                    else if (drag == Drag.CurvePoint) { c.CX = Grid(x); c.CY = Grid(y); }
                     else
                     {
                         // the side keeps its angle: both its corners move by the same amount, its first corner on the grid
@@ -267,12 +314,14 @@ namespace LaserEdit
                         double dx = Grid(dragStart.X[a] + x - dragX) - dragStart.X[a], dy = Grid(dragStart.Y[a] + y - dragY) - dragStart.Y[a];
                         c = dragStart.Clone();
                         c.X[a] += dx; c.Y[a] += dy; c.X[b] += dx; c.Y[b] += dy;
+                        // the curve moves whole: its far end is corner 3, and its middle point
+                        if (c.Curved && index == 1) { c.X[3] += dx; c.Y[3] += dy; c.CX += dx; c.CY += dy; }
                     }
                     Try(c, false);
                 }
                 ev.Use();
             }
-            else if (ev.type == EventType.MouseUp && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.Pan)) { EndDrag(); ev.Use(); }
+            else if (ev.type == EventType.MouseUp && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.CurvePoint || drag == Drag.Pan)) { EndDrag(); ev.Use(); }
             else if (ev.type == EventType.ScrollWheel && inside)
             {
                 FromTop(local, m, out double wx, out double wy);
@@ -295,24 +344,40 @@ namespace LaserEdit
             for (int k = 0; k < WingShape.N; k++)
             {
                 if (work.Edge[k] == EdgeProfile.None || work.SideLength(k) < WingShape.MinSide) continue;
-                InnerLine(k, out double ax, out double ay, out double bx, out double by);
-                cv.Line(Top(local, ax, ay), Top(local, bx, by), Dim, 1);
+                foreach (var seg in InnerLine(k)) cv.Line(Top(local, seg[0], seg[1]), Top(local, seg[2], seg[3]), Dim, 1);
+            }
+            if (target.Kind == WingKind.ControlSurface && work.Curved)
+            {
+                // the hinge: the chosen straight side, under the outline
+                int ha = work.Hinge == 3 ? 3 : 0, hb = work.Hinge == 3 ? 0 : 1;
+                cv.Line(Top(local, work.X[ha], work.Y[ha]), Top(local, work.X[hb], work.Y[hb]), HandleDim, 7);
             }
             for (int k = 0; k < WingShape.N; k++)
             {
-                int j = (k + 1) % WingShape.N;
                 bool picked = pick == Pick.Side && index == k;
-                cv.Line(Top(local, work.X[k], work.Y[k]), Top(local, work.X[j], work.Y[j]), picked ? Handle : k == hoverSide ? Color.white : Ink, picked || k == hoverSide ? 3 : 2);
+                var pl = work.SidePolyline(k);
+                for (int i = 1; i < pl.Count; i++)
+                    cv.Line(Top(local, pl[i - 1][0], pl[i - 1][1]), Top(local, pl[i][0], pl[i][1]), picked ? Handle : k == hoverSide ? Color.white : Ink, picked || k == hoverSide ? 3 : 2);
             }
-            if (target.Kind == WingKind.ControlSurface)
+            if (target.Kind == WingKind.ControlSurface && !work.Curved)
             {
                 PivotSpan(out double x0, out double x1);
                 cv.Line(Top(local, x0 - 0.1, work.PivotY), Top(local, x1 + 0.1, work.PivotY), HandleDim, 1.5f);
                 cv.Box(PivotHandle(local), 9, Handle, drag == Drag.Pivot);
             }
             for (int i = 0; i < WingShape.N; i++)
-                cv.Box(Top(local, work.X[i], work.Y[i]), 10, pick == Pick.Side && SideHas(index, i) ? Handle : pick == Pick.None || (pick == Pick.Corner && index == i) ? Handle : HandleDim,
+            {
+                if (work.Curved && i == 2) continue; // on corner 3
+                bool sideOn = pick == Pick.Side && (SideHas(index, i) || (work.Curved && index == 1 && i == 3));
+                cv.Box(Top(local, work.X[i], work.Y[i]), 10, sideOn || pick == Pick.None || (pick == Pick.Corner && index == i) ? Handle : HandleDim,
                     pick == Pick.Corner && index == i, i == hoverCorner);
+            }
+            if (work.Curved)
+            {
+                bool on = pick == Pick.None || pick == Pick.Curve || (pick == Pick.Side && index == 1);
+                bool hov = drag == Drag.None && inside && hoverCorner < 0 && (Top(local, work.CX, work.CY) - m).magnitude < 9;
+                cv.Box(Top(local, work.CX, work.CY), 9, on ? Handle : HandleDim, pick == Pick.Curve, hov);
+            }
             cv.Show(r);
         }
 
@@ -324,20 +389,21 @@ namespace LaserEdit
             var local = new Rect(0, 0, r.width, r.height);
             Vector2 m = ev.mousePosition - r.position;
             float zs = SideZScale(r.height);
-            int vk = ViewSide, vj = (vk + 1) % WingShape.N;
+            int vk = ViewSide;
+            var handles = ViewHandles();
 
             if (ev.type == EventType.MouseDown && ev.button == 0 && local.Contains(m))
             {
-                int best = -1, bestSign = 1; float bestD = 9;
-                foreach (int i in new[] { vk, vj })
+                int best = int.MinValue, bestSign = 1; float bestD = 9;
+                foreach (int i in handles)
                     foreach (var sgn in new[] { 1, -1 })
                     {
-                        float d = (Side(local, Across(i), sgn * work.T[i] / 2, zs) - m).magnitude;
+                        float d = (Side(local, Across(i), sgn * GetT(work, i) / 2, zs) - m).magnitude;
                         if (d < bestD) { bestD = d; best = i; bestSign = sgn; }
                     }
-                bool outline = best < 0 && HitOutline(local, m, zs, out bestSign);
-                // A box moves its corner, the outline both corners; the pick (and so the view) stays as it is.
-                if (best >= 0) { drag = Drag.Thickness; dragCorner = best; }
+                bool outline = best == int.MinValue && HitOutline(local, m, zs, out bestSign);
+                // A box moves its corner, the outline all of the view's; the pick (and so the view) stays as it is.
+                if (best != int.MinValue) { drag = Drag.Thickness; dragCorner = best; }
                 else if (outline) drag = Drag.SideThickness;
                 if (drag == Drag.Thickness || drag == Drag.SideThickness)
                 {
@@ -354,8 +420,8 @@ namespace LaserEdit
                 // the scale is the one the drag started with, so the view doesn't rescale under the mouse
                 double dz = dragSign * ((local.height / 2 - m.y) / dragZs - dragZ) * 2;
                 var c = dragStart.Clone();
-                foreach (int i in drag == Drag.Thickness ? new[] { dragCorner } : new[] { vk, vj })
-                    c.T[i] = Math.Max(WingShape.MinThickness, Math.Min(WingShape.MaxThickness, Snap.Round(dragStart.T[i] + dz, 0.01)));
+                foreach (int i in drag == Drag.Thickness ? new[] { dragCorner } : handles)
+                    SetT(c, i, Math.Max(WingShape.MinThickness, Math.Min(WingShape.MaxThickness, Snap.Round(GetT(dragStart, i) + dz, 0.01))));
                 Try(c, false);
                 ev.Use();
             }
@@ -374,25 +440,25 @@ namespace LaserEdit
             }
             double step = Math.Max(0.001, Settings.Current.ShapeGridSize);
             while (step * scale < 10) step *= 2;
-            double c0 = SectionView ? cy : cx, half = local.width / 2 / scale;
+            double c0 = SectionView ? cy : CurveView ? 0 : cx, half = local.width / 2 / scale;
             for (double h = Math.Floor((c0 - half) / step) * step; h <= c0 + half; h += step)
                 cv.VLine(Side(local, h, 0, zs).x, Math.Abs(h) < step / 2 ? Axis : GridLine);
 
             bool sideTouched = drag == Drag.SideThickness || (drag == Drag.None && local.Contains(m) && HitOutline(local, m, zs, out _));
             Color ink = pick == Pick.Side ? Handle : sideTouched ? Color.white : Ink;
             if (SectionView) DrawSection(cv, local, zs, vk == 3 ? 0 : 1, ink);
-            else DrawAlongSide(cv, local, zs, vk, ink);
-            if (target.Kind == WingKind.ControlSurface && SectionView)
+            else DrawAlongSide(cv, local, zs, ink);
+            if (target.Kind == WingKind.ControlSurface && SectionView && !work.Curved)
             {
                 var p = Side(local, work.PivotY, 0, zs);
                 cv.Line(p + new Vector2(-5, -5), p + new Vector2(5, 5), Handle, 1.5f); cv.Line(p + new Vector2(-5, 5), p + new Vector2(5, -5), Handle, 1.5f);
             }
-            foreach (int i in new[] { vk, vj })
+            foreach (int i in handles)
             {
-                bool sel = pick == Pick.Corner && index == i;
-                bool on = pick != Pick.Corner || sel;
-                cv.Box(Side(local, Across(i), work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
-                cv.Box(Side(local, Across(i), -work.T[i] / 2, zs), 8, on ? Handle : HandleDim, sel);
+                bool sel = (pick == Pick.Corner && index == i) || (pick == Pick.Curve && i == -2);
+                bool on = !(pick == Pick.Corner || pick == Pick.Curve) || sel;
+                cv.Box(Side(local, Across(i), GetT(work, i) / 2, zs), 8, on ? Handle : HandleDim, sel);
+                cv.Box(Side(local, Across(i), -GetT(work, i) / 2, zs), 8, on ? Handle : HandleDim, sel);
             }
             cv.Show(r);
         }
@@ -416,7 +482,21 @@ namespace LaserEdit
         {
             var list = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<Vector2, Vector2>>();
             int vk = ViewSide, vj = (vk + 1) % WingShape.N;
-            if (SectionView)
+            if (CurveView)
+            {
+                const int n = 32;
+                double len = CurveArc(1), along = -len / 2;
+                work.CurvePoint(0, out double px, out double py, out double pt);
+                for (int i = 1; i <= n; i++)
+                {
+                    work.CurvePoint((double)i / n, out double x, out double y, out double t);
+                    double next = along + Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py));
+                    foreach (int sgn in new[] { 1, -1 })
+                        list.Add(new System.Collections.Generic.KeyValuePair<Vector2, Vector2>(Side(local, along, sgn * pt / 2, zs), Side(local, next, sgn * t / 2, zs)));
+                    along = next; px = x; py = y; pt = t;
+                }
+            }
+            else if (SectionView)
             {
                 var sec = WingMesh.Section(work, vk == 3 ? 0 : 1, 40);
                 bool flipZ = target.mirrored;
@@ -447,13 +527,14 @@ namespace LaserEdit
             cv.Line(Side(local, l[0], flipZ ? -l[2] : l[1], zs), Side(local, l[0], flipZ ? -l[1] : l[2], zs), c, 1.5f);
         }
 
-        /// <summary>A leading or trailing side seen square on: its thickness from one corner to the other.</summary>
-        void DrawAlongSide(Canvas cv, Rect local, float zs, int k, Color c)
+        /// <summary>A side seen square on (straight: along the span; the curve: along its length): its thickness from one
+        /// end to the other.</summary>
+        void DrawAlongSide(Canvas cv, Rect local, float zs, Color c)
         {
-            int j = (k + 1) % WingShape.N;
             foreach (var seg in Outline(local, zs)) cv.Line(seg.Key, seg.Value, c, 1.5f);
-            foreach (int i in new[] { k, j })
-                cv.Line(Side(local, work.X[i], work.T[i] / 2, zs), Side(local, work.X[i], -work.T[i] / 2, zs), c, 1.5f);
+            var h = ViewHandles();
+            foreach (int i in new[] { h[0], h[h.Length - 1] })
+                cv.Line(Side(local, Across(i), GetT(work, i) / 2, zs), Side(local, Across(i), -GetT(work, i) / 2, zs), c, 1.5f);
         }
 
         /// <summary>The top view shaded by thickness (the real one: edges thin towards the outline).</summary>
@@ -489,6 +570,7 @@ namespace LaserEdit
             int best = -1; float bestD = 9;
             for (int i = 0; i < WingShape.N; i++)
             {
+                if (work.Curved && i == 2) continue;
                 float d = (Top(local, work.X[i], work.Y[i]) - m).magnitude - (pick == Pick.Corner && i == index ? 2 : 0);
                 if (d < bestD) { bestD = d; best = i; }
             }
@@ -501,9 +583,12 @@ namespace LaserEdit
             for (int k = 0; k < WingShape.N; k++)
             {
                 if (work.SideLength(k) < WingShape.MinSide) continue;
-                int j = (k + 1) % WingShape.N;
-                float d = SegmentDistance(m, Top(local, work.X[k], work.Y[k]), Top(local, work.X[j], work.Y[j]));
-                if (d < bestD) { bestD = d; best = k; }
+                var pl = work.SidePolyline(k);
+                for (int i = 1; i < pl.Count; i++)
+                {
+                    float d = SegmentDistance(m, Top(local, pl[i - 1][0], pl[i - 1][1]), Top(local, pl[i][0], pl[i][1]));
+                    if (d < bestD) { bestD = d; best = k; }
+                }
             }
             return best;
         }
@@ -527,17 +612,21 @@ namespace LaserEdit
             return Top(local, x1 + 0.1 + 12 / scale, work.PivotY);
         }
 
-        /// <summary>Side k moved inward (towards the outline's centre) by its edge width.</summary>
-        void InnerLine(int k, out double ax, out double ay, out double bx, out double by)
+        /// <summary>Side k moved inward by its edge width, as segments (x0, y0, x1, y1).</summary>
+        System.Collections.Generic.List<double[]> InnerLine(int k)
         {
-            int j = (k + 1) % WingShape.N;
-            double mx = 0, my = 0;
-            for (int i = 0; i < WingShape.N; i++) { mx += work.X[i] / 4; my += work.Y[i] / 4; }
-            double dx = work.X[j] - work.X[k], dy = work.Y[j] - work.Y[k], len = Math.Sqrt(dx * dx + dy * dy);
-            double nx = -dy / len, ny = dx / len;
-            if (nx * (mx - work.X[k]) + ny * (my - work.Y[k]) < 0) { nx = -nx; ny = -ny; }
-            double w = work.EdgeWidth[k];
-            ax = work.X[k] + nx * w; ay = work.Y[k] + ny * w; bx = work.X[j] + nx * w; by = work.Y[j] + ny * w;
+            var list = new System.Collections.Generic.List<double[]>();
+            double sign = work.SignedArea() >= 0 ? 1 : -1, w = work.EdgeWidth[k];
+            var pl = work.SidePolyline(k);
+            for (int i = 1; i < pl.Count; i++)
+            {
+                double dx = pl[i][0] - pl[i - 1][0], dy = pl[i][1] - pl[i - 1][1], len = Math.Sqrt(dx * dx + dy * dy);
+                if (len < 1e-9) continue;
+                // inside is to the left of travel when the outline runs counter-clockwise
+                double nx = -dy / len * sign * w, ny = dx / len * sign * w;
+                list.Add(new[] { pl[i - 1][0] + nx, pl[i - 1][1] + ny, pl[i][0] + nx, pl[i][1] + ny });
+            }
+            return list;
         }
 
         void DrawGrid(Canvas cv, Rect local)
@@ -568,15 +657,23 @@ namespace LaserEdit
             if (pick == Pick.Corner)
             {
                 int i = index;
-                GUILayout.Label("Corner: " + WingShape.CornerNames[i].ToLowerInvariant(), Style.Section);
+                GUILayout.Label("Corner: " + work.CornerName(i).ToLowerInvariant(), Style.Section);
                 Value("Span (x)", "se_cx", work.X[i], v => { var c = work.Clone(); c.X[i] = v; return c; }, "m");
                 Value("Chord (y)", "se_cy", work.Y[i], v => { var c = work.Clone(); c.Y[i] = v; return c; }, "m");
                 Value("Thickness", "se_ct", work.T[i], v => { var c = work.Clone(); c.T[i] = v; return c; }, "m");
             }
+            else if (pick == Pick.Curve)
+            {
+                GUILayout.Label("Curve: middle point", Style.Section);
+                Value("Span (x)", "se_mx", work.CX, v => { var c = work.Clone(); c.CX = v; return c; }, "m");
+                Value("Chord (y)", "se_my", work.CY, v => { var c = work.Clone(); c.CY = v; return c; }, "m");
+                Value("Thickness", "se_mt", work.CT, v => { var c = work.Clone(); c.CT = v; return c; }, "m");
+                GUILayout.Label("The curved side passes through this point; drag it either side of the straight line to bend the side out or in.", Style.Hint, GUILayout.Width(PanelW));
+            }
             else if (pick == Pick.Side)
             {
                 int k = index;
-                GUILayout.Label("Edges: " + WingShape.SideNames[k].ToLowerInvariant() + " side", Style.Section);
+                GUILayout.Label("Edges: " + work.SideName(k).ToLowerInvariant() + " side", Style.Section);
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Profile", GUILayout.Width(LabelW));
                 if (GUILayout.Button("<", GUILayout.Width(24))) StepEdge(k, -1);
@@ -591,10 +688,23 @@ namespace LaserEdit
             else
             {
                 GUILayout.Label("Selection", Style.Section);
-                GUILayout.Label("Click a corner or a side in the top view to change it.", Style.Hint, GUILayout.Width(PanelW));
+                GUILayout.Label(work.Curved ? "Click a corner, a side or the curve's middle box in the top view to change it." : "Click a corner or a side in the top view to change it.", Style.Hint, GUILayout.Width(PanelW));
             }
 
-            if (target.Kind == WingKind.ControlSurface)
+            if (target.Kind == WingKind.ControlSurface && work.Curved)
+            {
+                GUILayout.Label("Hinge", Style.Section);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("Turns about", GUILayout.Width(LabelW));
+                bool step = GUILayout.Button("<", GUILayout.Width(24));
+                GUILayout.Label(work.Hinge == 3 ? "Root side" : "Leading side", Style.Center, GUILayout.Width(90));
+                step |= GUILayout.Button(">", GUILayout.Width(24));
+                GUILayout.FlexibleSpace();
+                GUILayout.EndHorizontal();
+                if (step) { var c = work.Clone(); c.Hinge = c.Hinge == 3 ? 0 : 3; Try(c, true); }
+                GUILayout.Label("The whole surface turns about this straight side (shaded in the top view).", Style.Hint, GUILayout.Width(PanelW));
+            }
+            else if (target.Kind == WingKind.ControlSurface)
             {
                 GUILayout.Label("Pivot", Style.Section);
                 Value("Chord (y)", "se_pv", work.PivotY, v => { var c = work.Clone(); c.PivotY = v; return c; }, "m");
@@ -661,6 +771,7 @@ namespace LaserEdit
         /// <summary>Applies a candidate shape if it's allowed (live), or shows why not.</summary>
         bool Try(WingShape c, bool final)
         {
+            c.Normalize();
             problem = c.Problem();
             if (problem != null) return false;
             work = c;

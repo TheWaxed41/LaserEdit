@@ -1,4 +1,4 @@
-# LaserEdit 0.4.1
+# LaserEdit 0.5.0
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -73,6 +73,18 @@ Construction). Attach them to the side of something, then right-click and choose
   `TankTypes.cfg`).
 - Edges lie inside the outline you draw. Lift and mass match stock wings of the same area; thicker is heavier.
 - Symmetry counterparts follow; each finished change is one undo step.
+
+### Curved wing, control surface and panel
+
+**Procedural Curved Wing**, **Procedural Curved All-Moving Control Surface** and **Procedural Curved Structural
+Panel** (same tech as the flat ones): two straight sides meeting at a corner, and a curved side between their ends.
+- The curve passes through its middle box: drag it out for a rounded tip or in for a crescent (as long as the curve
+  doesn't cross the straight sides). Drag the curve itself to move it whole.
+- Thickness at the three corners and at the curve's middle. Picking the curve (or its end corner) shows it along its
+  length in the lower view.
+- Edges on any of the three sides, curved one included.
+- The control surface turns about one of its straight sides: `< Leading side / Root side >` under Hinge (the hinge
+  side is shaded in the top view).
 
 ### Procedural tanks
 

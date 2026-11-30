@@ -1,5 +1,14 @@
 # LaserEdit changelog
 
+## 0.5.0
+
+Curved procedural parts (phase 5), by Bobleft Aerospace & Co.:
+- Procedural Curved Wing, Curved All-Moving Control Surface and Curved Structural Panel: two straight sides and a
+  curved side through a middle point you drag, bending out or in.
+- Thickness at the three corners and the curve's middle; edges on any side; the lower view shows the curve along its
+  length when it's picked.
+- The curved control surface turns about the straight side you choose (leading or root).
+
 ## 0.4.1
 
 - Procedural parts can be shaped when they aren't attached to the craft (loose in the editor or held); the shape

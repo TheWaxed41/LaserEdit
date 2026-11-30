@@ -246,7 +246,9 @@ static class Program
             if (Math.Abs(n[2]) < 1e-6 * len)
             {
                 // a wall
-                if (n[0] * (mx - cx) + n[1] * (my - cy) <= 0) { bad = "wall " + where + " points in"; return false; }
+                // a step along the normal must leave the outline (works for inward curves too)
+                double hl = Math.Sqrt(n[0] * n[0] + n[1] * n[1]);
+                if (Inside(s.Outline(128), mx + n[0] / hl * 0.005, my + n[1] / hl * 0.005)) { bad = "wall " + where + " points in"; return false; }
                 continue;
             }
             Heights(s, mx, my, flip, out double top, out double bottom);
@@ -255,6 +257,45 @@ static class Program
             if (isTop ? n[2] <= 0 : n[2] >= 0) { bad = (isTop ? "top " : "bottom ") + where + " points the wrong way"; return false; }
         }
         return true;
+    }
+
+    static bool Inside(List<double[]> poly, double x, double y)
+    {
+        bool inside = false;
+        for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            if ((poly[i][1] > y) != (poly[j][1] > y) && x < (poly[j][0] - poly[i][0]) * (y - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) inside = !inside;
+        return inside;
+    }
+
+    static void CurvedTests()
+    {
+        foreach (WingKind k in Enum.GetValues(typeof(WingKind)))
+        {
+            var s = WingShape.DefaultCurved(k);
+            Check(s.Problem() == null, $"default curved {k} valid: {s.Problem()}");
+            s.Point(1, 0.5, out double mx, out double my);
+            Check(Near(mx, s.CX, 1e-9) && Near(my, s.CY, 1e-9) && Near(s.Thickness(1, 0.5), s.CT, 1e-9), "the curve passes through its middle point");
+            s.Point(0.3, 0, out double lx, out double ly);
+            Check(Near(lx, s.X[0] + 0.3 * (s.X[1] - s.X[0])) && Near(ly, s.Y[0] + 0.3 * (s.Y[1] - s.Y[0])), "straight sides stay straight");
+            foreach (bool flip in new[] { false, true })
+                Check(AllOutward(WingMesh.Build(s, flip), s, out string why, flip), $"curved {k} faces outward (flip {flip}): {why}");
+            Check(WingShape.TryParse(s.Serialize(), out var back) && back.Curved && back.Serialize() == s.Serialize(), "curved save round trip");
+        }
+        var w = WingShape.DefaultCurved(WingKind.Wing);
+        var tri = w.Clone(); tri.CX = (tri.X[1] + tri.X[3]) / 2; tri.CY = (tri.Y[1] + tri.Y[3]) / 2;
+        double triArea = Math.Abs((tri.X[1] - tri.X[0]) * (tri.Y[3] - tri.Y[0]) - (tri.X[3] - tri.X[0]) * (tri.Y[1] - tri.Y[0])) / 2;
+        Check(Near(tri.Area(), triArea, 1e-6), "a straight 'curve' is a triangle");
+        Check(w.Area() > triArea, "an outward curve adds area");
+        var inward = w.Clone(); inward.CX = 1.2; inward.CY = 0.2;
+        Check(inward.Problem() == null && inward.Area() < triArea, "an inward curve is allowed and takes area away: " + inward.Problem());
+        Check(AllOutward(WingMesh.Build(inward, false), inward, out string iw), "inward curve faces outward: " + iw);
+        var tooFar = w.Clone(); tooFar.CX = -1; tooFar.CY = 0.5;
+        Check(tooFar.Problem() != null, "a curve across the straight sides is refused");
+        var thin = w.Clone(); thin.CT = 0; Check(thin.Problem() != null, "zero curve thickness refused");
+        var moved = w.Clone(); moved.X[3] = 0.5; moved.Normalize();
+        Check(moved.X[2] == 0.5 && moved.SideLength(2) < WingShape.MinSide, "corner 2 follows corner 3");
+        Check(WingMesh.Hull(w, false).VertexCount == 2 * 10, "curved hull points: 3 corners and 7 on the curve, top and bottom");
+        Check(w.DistanceToSide(1, w.CX, w.CY) < 1e-3, "distance to the curve");
     }
 
     static void WingTests()
@@ -417,7 +458,7 @@ static class Program
 
     static int Main()
     {
-        TankShapeTests();
+        TankShapeTests(); CurvedTests();
         SnapTests(); AngleTests(); TextTests(); HotkeyTests(); AnchorTests(); TankTests(); PhysicsTests(); InertiaTests(); UnitTests(); WingTests(); TankMixTests();
         Console.WriteLine($"{passed} passed, {failed} failed");
         return failed == 0 ? 0 : 1;

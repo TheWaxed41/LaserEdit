@@ -13,7 +13,7 @@ Built in phases (one version each):
    mass/lift/thrust), in the editor and in flight.
 3. **0.3.0, procedural wing, all-moving control surface and structural panel**, with the blueprint editor.
 4. **0.4.0, procedural fuel and structural tanks**, with their own shape window.
-5. Curved wing, control surface and panel.
+5. **0.5.0, curved wing, control surface and panel** (the same module and window as the flat ones).
 
 ## Layout
 
@@ -21,7 +21,7 @@ Built in phases (one version each):
 |---|---|
 | `src/Core/` | Pure logic, no Unity or KSP (unit-tested): `Snap` (rounding, grid, relative offsets, angle presets, number input/format), `Hotkey` (bindings as text), `ToolAnchor` (tool locations on a part's box), `TankFill`, `Flight` (rocket equation, combined ISP, TWR, gravity, dynamic pressure, max-speed root finding, interpolation), `Inertia` (inertia tensor from point masses and boxes), `Units` (display, graph axes), `TankMix` (a tank type's resources and capacity), `TankShape` + `TankMesh` (procedural tank: ends, curve, offset, volume, area, mesh, hull, save format), `WingShape` (procedural outline, thickness, edges, validation, save format, lift/mass/cost/volume) and `WingMesh` (the mesh, collision hull and sections) |
 | `src/Ksp/` | KSP glue: `LaserEditEditor` (editor add-on: toolbar button, hotkeys, input locks, which part the Part tab edits), `LaserEditFlight` (flight add-on: Information only), `MainWindow` + `InfoTab` (the IMGUI window), `InfoCalc` (the Information tab's numbers: `Craft`, `Conditions`, `EngineModel`, drag/lift), `Graph` (line graphs drawn into a texture), `ModuleLaserWing` (the procedural parts), `ShapeEditor` (the blueprint window), `Canvas` (software-drawn pictures for it), `ClickBlocker` (uGUI panels under the windows), `TankTypes` (fuel types from config), `TankResources` (sizing a part's tanks), `ModuleLaserTank` + `TankEditor` (the procedural tanks and their window), `WingTextures` (the panel texture), `NumberFields` (typed values for both windows), `Style` (the dark/orange skin and toolbar icon, made at run time), `GizmoHook` (takes over the move/rotate tool callbacks), `PartMover` (typed moves and rotations with symmetry and undo; tool locations; centring), `EditorAccess` (the editor's private members, by reflection), `CraftTools` (rigid attachment, autostruts, tank fill), `Settings`, `Log` |
-| `configs/` | `TankTypes.cfg` (LASEREDIT_TANK_TYPE: the fuels), `Parts/` (the five procedural parts), `Patches/HideB9ProceduralWings.cfg` |
+| `configs/` | `TankTypes.cfg` (LASEREDIT_TANK_TYPE: the fuels), `Parts/` (the eight procedural parts), `Patches/HideB9ProceduralWings.cfg` |
 | `assets/` | `Parts/empty.mu`, the empty model the procedural parts name (made by `tools/blender/empty_model.py`, committed) |
 | `package/` | Player README and CHANGELOG (shipped) |
 | `tests/` | Console test program for `src/Core` |
@@ -128,6 +128,19 @@ Stock models, at LaserEdit's own planet, altitude and speed rather than the part
   `EventSystem.IsPointerOverGameObject`, not input locks, so `ClickBlocker` puts transparent raycast-target uGUI
   panels (own overlay canvas) under the IMGUI windows. Every edit is
   validated and applied live; a finished one is an undo step (`SetBackup`) and `onEditorShipModified`.
+
+## Curved parts (`WingShape.Curved`)
+
+The same module (`curved = True` in the part config), mesh builder and window as the flat parts. Corner 0 is where
+the straight sides meet (side 0 to corner 1, side 3 from corner 3); side 1 is a quadratic Bezier from corner 1 to
+corner 3 through (CX, CY) at its middle (control point 2·mid − (end + end)/2); corner 2 is kept on corner 3
+(`Normalize`), so side 2 has no length. The patch is a Coons patch: the bilinear one plus u × (curve − straight line)
+at the tip boundary, for position and for thickness (CT at the curve's middle). `Problem` adds a fold check: the signed
+Jacobian keeps the outline's orientation over a 16×16 sample (inward curves allowed up to that). Saved as a fourth
+`|cx,cy,ct,hinge` group. The control surface's hinge transform (`LaserEdit_hinge`) sits on the chosen straight side
+with its x axis along it (flat parts: on the pivot line); `LaserEdit_ctrl` below it turns, the mesh below that undoes
+the hinge's placement. Tests: the curve passes through its middle, straight sides stay straight, faces outward
+(walls: a step along the normal leaves the outline), inward/outward area, refused folds.
 
 ## Procedural tanks (`ModuleLaserTank`, `TankShape`, `TankMesh`, `TankEditor`)
 

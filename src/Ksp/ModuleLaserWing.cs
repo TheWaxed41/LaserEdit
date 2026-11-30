@@ -19,9 +19,12 @@ namespace LaserEdit
     /// </summary>
     public class ModuleLaserWing : PartModule, IPartMassModifier, IPartCostModifier
     {
+        public const string HingeName = "LaserEdit_hinge";
         public const string RootName = "LaserEdit_root", CtrlName = "LaserEdit_ctrl", MeshName = "LaserEdit_mesh", ColliderName = "LaserEdit_collider";
 
         [KSPField] public string kind = "Wing";
+        /// <summary>The curved variant (two straight sides and a curve): from the part config.</summary>
+        [KSPField] public bool curved;
         [KSPField(isPersistant = true)] public string shape = "";
         [KSPField(isPersistant = true)] public bool mirrored;
         /// <summary>Before 0.3.1: 0 none, 1 LiquidFuel, 2 LiquidFuel + Oxidizer (read into tankType).</summary>
@@ -97,11 +100,11 @@ namespace LaserEdit
 
         void LoadShape()
         {
-            if (WingShape.TryParse(shape, out var s) && s.Problem() == null) Shape = s;
+            if (WingShape.TryParse(shape, out var s) && s.Curved == curved && s.Problem() == null) Shape = s;
             else
             {
                 if (!string.IsNullOrEmpty(shape)) Log.Warn($"{part?.partInfo?.name}: unreadable or invalid shape \"{shape}\": using the default.");
-                Shape = WingShape.Default(Kind);
+                Shape = curved ? WingShape.DefaultCurved(Kind) : WingShape.Default(Kind);
                 shape = Shape.Serialize();
             }
         }
@@ -207,15 +210,26 @@ namespace LaserEdit
             if (model == null) model = part.transform;
             root = Child(model, RootName, Vector3.zero);
             Transform holder = root;
+            Vector3 meshPos = Vector3.zero;
+            Quaternion meshRot = Quaternion.identity;
             if (Kind == WingKind.ControlSurface)
             {
-                ctrl = Child(root, CtrlName, new Vector3(0, (float)Shape.PivotY, 0));
+                // The hinge sits on the turning line with its x axis along it; ModuleControlSurface turns the ctrl
+                // below it about that x axis. The mesh undoes the hinge's placement, so it stays where it's drawn.
+                Hinge(out Vector3 hp, out Quaternion hr);
+                var hinge = Child(root, HingeName, hp);
+                hinge.localRotation = hr;
+                ctrl = Child(hinge, CtrlName, Vector3.zero);
                 holder = ctrl;
+                meshRot = Quaternion.Inverse(hr);
+                meshPos = -(meshRot * hp);
             }
-            var meshT = Child(holder, MeshName, Kind == WingKind.ControlSurface ? new Vector3(0, -(float)Shape.PivotY, 0) : Vector3.zero);
+            var meshT = Child(holder, MeshName, meshPos);
+            meshT.localRotation = meshRot;
             meshObj = meshT.gameObject;
             meshObj.layer = part.gameObject.layer;
-            var colT = Child(holder, ColliderName, meshT.localPosition);
+            var colT = Child(holder, ColliderName, meshPos);
+            colT.localRotation = meshRot;
             colliderObj = colT.gameObject;
             colliderObj.layer = part.gameObject.layer;
 
@@ -242,6 +256,17 @@ namespace LaserEdit
                 part.ResetModelRenderersCache();
                 part.RefreshHighlighter();
             }
+        }
+
+        /// <summary>The control surface's turning line: flat parts the pivot line (parallel to the span), curved parts
+        /// the chosen straight side (0 leading: corner 0 to 1; 3 root: corner 3 to 0).</summary>
+        void Hinge(out Vector3 pos, out Quaternion rot)
+        {
+            if (!Shape.Curved) { pos = new Vector3(0, (float)Shape.PivotY, 0); rot = Quaternion.identity; return; }
+            int a = Shape.Hinge == 3 ? 3 : 0, b = Shape.Hinge == 3 ? 0 : 1;
+            double dx = Shape.X[b] - Shape.X[a], dy = Shape.Y[b] - Shape.Y[a];
+            pos = new Vector3((float)Shape.X[a], (float)Shape.Y[a], 0);
+            rot = Quaternion.AngleAxis((float)(Math.Atan2(dy, dx) * 180 / Math.PI), Vector3.forward);
         }
 
         internal static T Get<T>(GameObject go) where T : Component
@@ -425,7 +450,7 @@ namespace LaserEdit
             switch (ParseKind(kind))
             {
                 case WingKind.Panel: return "Procedural: right-click it in the editor and choose Edit shape.\nNo lift.";
-                case WingKind.ControlSurface: return "Procedural: right-click it in the editor and choose Edit shape.\nThe whole surface turns about its pivot line.";
+                case WingKind.ControlSurface: return "Procedural: right-click it in the editor and choose Edit shape.\nThe whole surface turns about " + (curved ? "one of its straight sides." : "its pivot line.");
                 default: return "Procedural: right-click it in the editor and choose Edit shape.\nCan carry fuel: choose it in the part's menu.";
             }
         }
