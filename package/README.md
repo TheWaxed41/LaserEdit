@@ -1,4 +1,4 @@
-# LaserEdit 0.6.0
+# LaserEdit 0.6.1
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control
@@ -35,8 +35,9 @@ The LaserEdit button in the editor's toolbar opens one window with three tabs.
   - Rotation snap: the angle the rotate tool and radial placement snap to (Shift: the fine angle).
   - Move snap, relative: the move tool moves in steps from where the part was when you grabbed it (Shift: the
     fine step).
-  - Move snap, grid: part origins snap to a grid of the chosen size through the hangar's origin, whatever their
-    starting position (with a 0.1 m grid, an origin can be at 0.1 but not 0.05).
+  - Move snap, grid: the move tool puts a part's position, as the Part tab shows it (relative to the parent part or
+    the craft, whichever is chosen there), on a multiple of the grid, whatever its starting position (with a 0.1 m
+    grid: 0.1 or -0.2, never 0.05 or -0.0875).
   - Unlimited move: the move tool can take a part clear of the part it's attached to.
 - *Joints*: rigid attachment on or off, and an autostrut mode, for every part at once (parts with a forced autostrut
   mode are left alone). They're advanced tweakables: turn those on in KSP's settings to see them on parts.

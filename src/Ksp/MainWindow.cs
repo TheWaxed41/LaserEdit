@@ -118,7 +118,7 @@ namespace LaserEdit
                 GUILayout.Label("fine", Style.Small, GUILayout.ExpandWidth(false));
                 Number("rsf", s.RotateSnapFine, v => { s.RotateSnapFine = Mathf.Clamp((float)v, 0.01f, 180); s.Save(); }, "°", 52);
             });
-            Row("Move snap", s.GridMode ? "Part origins snap to a grid through the hangar's origin" : "Steps from where the part was when you grabbed it", () =>
+            Row("Move snap", s.GridMode ? "Positions (as the Part tab shows them) snap to multiples of the grid" : "Steps from where the part was when you grabbed it", () =>
             {
                 if (GUILayout.Button("Relative", !s.GridMode ? Style.On : GUI.skin.button)) { s.GridMode = false; s.Save(); }
                 if (GUILayout.Button("Grid", s.GridMode ? Style.On : GUI.skin.button)) { s.GridMode = true; s.Save(); }

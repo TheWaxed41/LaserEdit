@@ -1,5 +1,10 @@
 # LaserEdit changelog
 
+## 0.6.1
+
+- Grid mode snaps positions in the Part tab's frame (relative to the parent part or the craft, as chosen there)
+  instead of the hangar's, so the position the Part tab shows is always a multiple of the grid.
+
 ## 0.6.0
 
 - Edges have straight borders: each edge is its own strip along its side (mitred where two edges meet) and the flat

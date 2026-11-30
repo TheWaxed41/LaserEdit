@@ -9,7 +9,7 @@ namespace LaserEdit
     /// Takes over the stock move and rotate tools' callbacks while they're attached to a part.
     ///
     /// Move tool: the gizmo's onGizmoMove (stock: EditorLogic.onOffsetGizmoUpdate) is replaced by OnMove, which does
-    /// the same work plus LaserEdit's snapping (relative steps or the hangar grid), the optional unlimited offset and
+    /// the same work plus LaserEdit's snapping (relative steps or the grid of the Part tab's frame), the optional unlimited offset and
     /// the tool location (the gizmo sits at an anchor point; the part keeps its distance from it). The gizmo's own
     /// snapping is switched off (useGrid) so the drag arrives unsnapped.
     ///
@@ -145,9 +145,15 @@ namespace LaserEdit
                 Vector3 pos;
                 if (snap && s.GridMode)
                 {
-                    double x = start.x + dPos.x, y = start.y + dPos.y, z = start.z + dPos.z;
+                    // In the Part tab's frame (the parent part, or the craft's root part; the root part itself: the
+                    // hangar), so the position it shows is always a multiple of the grid.
+                    var f = PartMover.Frame(part, s.CraftFrame);
+                    Vector3 local = start + dPos;
+                    if (f != null) local = f.InverseTransformPoint(local);
+                    double x = local.x, y = local.y, z = local.z;
                     Snap.Grid(ref x, ref y, ref z, s.GridSize);
                     pos = new Vector3((float)x, (float)y, (float)z);
+                    if (f != null) pos = f.TransformPoint(pos);
                 }
                 else
                 {

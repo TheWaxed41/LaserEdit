@@ -51,7 +51,7 @@ and `KSP.log` says so (`[LaserEdit]` lines).
   does the same work (part position, `attPos`, the stock offset limit, `EditorLogic.UpdateSymmetry`, the
   `PartOffsetting` event) plus:
   - snapping: relative steps (the drag's length rounded to the step) or grid mode (every coordinate of the part's
-    origin rounded to the grid, which passes through the hangar's world origin). The gizmo's own snapping (`useGrid`)
+    origin rounded to the grid in the Part tab's frame: the parent part's or the root part's origin and axes, the hangar's for the root part itself, so the positions the Part tab shows are multiples of the grid). The gizmo's own snapping (`useGrid`)
     is switched off so the drag arrives unsnapped. Snap follows the stock snap toggle (`GameSettings.VAB_USE_ANGLE_SNAP`,
     key C); Shift (`Editor_fineTweak`) uses the fine step;
   - the unlimited offset (the stock limit, `EditorGeometryUtil.TestPartBoundsSeparate`, is skipped);

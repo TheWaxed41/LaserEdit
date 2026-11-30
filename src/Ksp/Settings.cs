@@ -46,7 +46,7 @@ namespace LaserEdit
         {
             { HotkeyAction.CycleSnapAngle, "Rotation snap: 1, 2.5, 5, 10, 15, 22.5, 30, 45, 90°" },
             { HotkeyAction.CycleSnapAngleBack, "" },
-            { HotkeyAction.ToggleGrid, "Move tool snaps to the hangar grid" },
+            { HotkeyAction.ToggleGrid, "Move tool snaps positions to the grid" },
             { HotkeyAction.CenterVertical, "Part under the mouse, along its parent's length" },
             { HotkeyAction.CenterHorizontal, "Part under the mouse, across its parent (Z)" },
             { HotkeyAction.CenterHorizontalOther, "Part under the mouse, across its parent (X)" },
