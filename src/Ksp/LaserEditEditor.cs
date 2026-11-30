@@ -99,6 +99,8 @@ namespace LaserEdit
         void OnPartDeleted(Part p)
         {
             if (window.Target == p) window.Target = null;
+            if (shapes.Edits(p)) shapes.Close();
+            if (tanks.Edits(p)) tanks.Close();
         }
 
         void Update()

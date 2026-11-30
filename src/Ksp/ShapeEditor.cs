@@ -44,6 +44,7 @@ namespace LaserEdit
         WingShape dragStart;
 
         public bool TextFocused => fields.TextFocused;
+        public bool Edits(Part p) => Visible && target != null && target.part == p;
         public bool Dragging => drag != Drag.None;
         public bool Contains(Vector2 guiPoint) => Visible && Rect.Contains(guiPoint / MainWindow.Scale);
 
@@ -80,7 +81,8 @@ namespace LaserEdit
         {
             if (target == null || target.part == null || target.Shape == null) return false;
             var e = EditorLogic.fetch;
-            return e != null && e.ship != null && e.ship.Contains(target.part);
+            // attached or not (held, or a loose part): only a deleted part (destroyed) closes the window
+            return e != null && target.part.gameObject != null && target.part.gameObject.activeInHierarchy;
         }
 
         /// <summary>From Update: a drag whose mouse button was let go outside the window still ends.</summary>

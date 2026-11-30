@@ -1,4 +1,4 @@
-# LaserEdit 0.4.0
+# LaserEdit 0.4.1
 
 Precise editing for the VAB and SPH: snapping and a grid, typed positions and angles, a movable move/rotate tool,
 whole-craft joint and tank settings, craft information for any planet and altitude, and procedural wings, control

@@ -1,5 +1,10 @@
 # LaserEdit changelog
 
+## 0.4.1
+
+- Procedural parts can be shaped when they aren't attached to the craft (loose in the editor or held); the shape
+  window now closes only when the part is deleted.
+
 ## 0.4.0
 
 Procedural tanks (phase 4), by Bobleft Aerospace & Co.:
