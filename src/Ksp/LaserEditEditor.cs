@@ -184,6 +184,15 @@ namespace LaserEdit
                     if (p != null && p != EditorLogic.RootPart) { PartMover.Straighten(p, s.RotateSnap); Message($"Straightened {p.partInfo.title} to {Snap.Format(s.RotateSnap)}°"); }
                     break;
                 }
+                case HotkeyAction.ToggleSurfaceAttach:
+                    {
+                        // as Editor Extensions: the held part's surface attachment (its attach rule) on or off
+                        var held = EditorLogic.SelectedPart;
+                        if (held == null) break;
+                        held.attachRules.srfAttach = !held.attachRules.srfAttach;
+                        Message($"surface attachment {(held.attachRules.srfAttach ? "on" : "off")} for {held.partInfo?.title ?? held.name}");
+                        break;
+                    }
                 case HotkeyAction.ToggleWindow:
                     SetVisible(!window.Visible);
                     break;

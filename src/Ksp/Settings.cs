@@ -8,7 +8,7 @@ using UnityEngine;
 namespace LaserEdit
 {
     /// <summary>The actions that have hotkeys (rebindable in the Global tab).</summary>
-    internal enum HotkeyAction { CycleSnapAngle, CycleSnapAngleBack, ToggleGrid, CenterVertical, CenterHorizontal, CenterHorizontalOther, Straighten, ToggleWindow }
+    internal enum HotkeyAction { CycleSnapAngle, CycleSnapAngleBack, ToggleGrid, CenterVertical, CenterHorizontal, CenterHorizontalOther, Straighten, ToggleSurfaceAttach, ToggleWindow }
 
     /// <summary>The player's settings: GameData/LaserEdit/PluginData/settings.cfg (node LASEREDIT).</summary>
     internal sealed class Settings
@@ -39,6 +39,7 @@ namespace LaserEdit
             { HotkeyAction.CenterHorizontal, "Centre on parent: across" },
             { HotkeyAction.CenterHorizontalOther, "Centre on parent: other side" },
             { HotkeyAction.Straighten, "Straighten rotation" },
+            { HotkeyAction.ToggleSurfaceAttach, "Surface attachment on/off" },
             { HotkeyAction.ToggleWindow, "Open/close LaserEdit" },
         };
 
@@ -51,6 +52,7 @@ namespace LaserEdit
             { HotkeyAction.CenterHorizontal, "Part under the mouse, across its parent (Z)" },
             { HotkeyAction.CenterHorizontalOther, "Part under the mouse, across its parent (X)" },
             { HotkeyAction.Straighten, "Part under the mouse: angles to the snap angle" },
+            { HotkeyAction.ToggleSurfaceAttach, "The part being placed: can it stick to surfaces" },
             { HotkeyAction.ToggleWindow, "" },
         };
 
@@ -62,7 +64,8 @@ namespace LaserEdit
             { HotkeyAction.CenterVertical, new Hotkey("V") },
             { HotkeyAction.CenterHorizontal, new Hotkey("H") },
             { HotkeyAction.CenterHorizontalOther, new Hotkey("H", shift: true) },
-            { HotkeyAction.Straighten, new Hotkey("T") },
+            { HotkeyAction.Straighten, new Hotkey("T", shift: true) },
+            { HotkeyAction.ToggleSurfaceAttach, new Hotkey("T") },
             { HotkeyAction.ToggleWindow, Hotkey.None },
         };
 
@@ -109,6 +112,9 @@ namespace LaserEdit
                 if (keys != null)
                     foreach (HotkeyAction a in Enum.GetValues(typeof(HotkeyAction)))
                         if (keys.HasValue(a.ToString())) s.Keys[a] = Hotkey.Parse(keys.GetValue(a.ToString()));
+                // 0.6.4 gave T to surface attachment: settings saved before it keep Straighten on T, so move it to Shift+T
+                if (keys != null && !keys.HasValue(nameof(HotkeyAction.ToggleSurfaceAttach)) && s.Keys[HotkeyAction.Straighten].ToString() == new Hotkey("T").ToString())
+                    s.Keys[HotkeyAction.Straighten] = new Hotkey("T", shift: true);
                 Log.Info($"Settings loaded: rotate snap {s.RotateSnap}° (fine {s.RotateSnapFine}°), move snap {s.MoveSnap} m (fine {s.MoveSnapFine} m), grid {(s.GridMode ? "on" : "off")} {s.GridSize} m, unlimited offset {s.UnlimitedOffset}.");
             }
             catch (Exception e) { Log.Warn("Couldn't read settings (" + e.Message + "): using defaults."); }

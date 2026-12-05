@@ -1,5 +1,10 @@
 # LaserEdit changelog
 
+## 0.6.4
+
+- New hotkey T: turns surface attachment off (or back on) for the part you're placing, as Editor Extensions did.
+  Straighten moved to Shift+T (also for settings saved before).
+
 ## 0.6.3
 
 - The flat control surface's pivot line has a node at each end of the part (hollow boxes); drag either up or down to
