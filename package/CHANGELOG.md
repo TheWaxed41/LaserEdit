@@ -1,5 +1,11 @@
 # LaserEdit changelog
 
+## 0.6.2
+
+- Shape window: a picked side has a Thickness value; typing one sets both its corners (and a curved side's middle).
+- The flat control surface's pivot line can be turned: drag the hollow box past its root end, or type its Angle
+  (from the span, up to 80° either way). The solid box still moves it.
+
 ## 0.6.1
 
 - Grid mode snaps positions in the Part tab's frame (relative to the parent part or the craft, as chosen there)

@@ -269,11 +269,11 @@ namespace LaserEdit
             }
         }
 
-        /// <summary>The control surface's turning line: flat parts the pivot line (parallel to the span), curved parts
+        /// <summary>The control surface's turning line: flat parts the pivot line (at its angle to the span), curved parts
         /// the chosen straight side (0 leading: corner 0 to 1; 3 root: corner 3 to 0).</summary>
         void Hinge(out Vector3 pos, out Quaternion rot)
         {
-            if (!Shape.Curved) { pos = new Vector3(0, (float)Shape.PivotY, 0); rot = Quaternion.identity; return; }
+            if (!Shape.Curved) { pos = new Vector3(0, (float)Shape.PivotY, 0); rot = Quaternion.AngleAxis((float)Shape.PivotAngle, Vector3.forward); return; }
             int a = Shape.Hinge == 3 ? 3 : 0, b = Shape.Hinge == 3 ? 0 : 1;
             double dx = Shape.X[b] - Shape.X[a], dy = Shape.Y[b] - Shape.Y[a];
             pos = new Vector3((float)Shape.X[a], (float)Shape.Y[a], 0);

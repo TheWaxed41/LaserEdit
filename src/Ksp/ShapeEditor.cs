@@ -35,7 +35,7 @@ namespace LaserEdit
 
         // top view: centre (metres) and pixels per metre; the side view shares the chord scale
         double cx, cy, scale = 40;
-        enum Drag { None, Corner, Side, Thickness, SideThickness, Pivot, CurvePoint, Pan }
+        enum Drag { None, Corner, Side, Thickness, SideThickness, Pivot, PivotAngle, CurvePoint, Pan }
         Drag drag;
         Vector2 dragMouse;
         double dragCx, dragCy, dragX, dragY, dragZ;
@@ -285,6 +285,7 @@ namespace LaserEdit
                     if (hit >= 0) { Select(Pick.Corner, hit); drag = Drag.Corner; }
                     else if (work.Curved && (Top(local, work.CX, work.CY) - m).magnitude < 9) { Select(Pick.Curve, 0); drag = Drag.CurvePoint; }
                     else if (target.Kind == WingKind.ControlSurface && !work.Curved && (PivotHandle(local) - m).magnitude < 9) drag = Drag.Pivot;
+                    else if (target.Kind == WingKind.ControlSurface && !work.Curved && (PivotAngleHandle(local) - m).magnitude < 9) { drag = Drag.PivotAngle; dragStart = work.Clone(); }
                     else if ((hitSide = HitSide(local, m)) >= 0)
                     {
                         Select(Pick.Side, hitSide);
@@ -297,7 +298,7 @@ namespace LaserEdit
                 else { drag = Drag.Pan; dragMouse = m; dragCx = cx; dragCy = cy; }
                 ev.Use();
             }
-            else if (ev.type == EventType.MouseDrag && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.CurvePoint || drag == Drag.Pan))
+            else if (ev.type == EventType.MouseDrag && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.PivotAngle || drag == Drag.CurvePoint || drag == Drag.Pan))
             {
                 if (drag == Drag.Pan) { cx = dragCx - (m.x - dragMouse.x) / scale; cy = dragCy + (m.y - dragMouse.y) / scale; }
                 else
@@ -305,7 +306,20 @@ namespace LaserEdit
                     FromTop(local, m, out double x, out double y);
                     var c = work.Clone();
                     if (drag == Drag.Corner) { c.X[index] = Grid(x); c.Y[index] = Grid(y); }
-                    else if (drag == Drag.Pivot) c.PivotY = Grid(y);
+                    else if (drag == Drag.Pivot) c.PivotY = Grid(y - PivotHandleX() * Math.Tan(c.PivotAngle * Math.PI / 180));
+                    else if (drag == Drag.PivotAngle)
+                    {
+                        // turn the line about its middle (over the part's span), in whole degrees with the grid on
+                        PivotSpan(out double x0, out double x1);
+                        double xm = (x0 + x1) / 2, ym = dragStart.PivotYAt(xm);
+                        if (Math.Abs(x - xm) > 1e-6)
+                        {
+                            double a = Math.Atan((y - ym) / (x - xm)) * 180 / Math.PI;
+                            if (Settings.Current.ShapeGrid) a = Math.Round(a);
+                            c.PivotAngle = Math.Max(-WingShape.MaxPivotAngle, Math.Min(WingShape.MaxPivotAngle, a));
+                            c.PivotY = ym - xm * Math.Tan(c.PivotAngle * Math.PI / 180);
+                        }
+                    }
                     else if (drag == Drag.CurvePoint) { c.CX = Grid(x); c.CY = Grid(y); }
                     else
                     {
@@ -321,7 +335,7 @@ namespace LaserEdit
                 }
                 ev.Use();
             }
-            else if (ev.type == EventType.MouseUp && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.CurvePoint || drag == Drag.Pan)) { EndDrag(); ev.Use(); }
+            else if (ev.type == EventType.MouseUp && (drag == Drag.Corner || drag == Drag.Side || drag == Drag.Pivot || drag == Drag.PivotAngle || drag == Drag.CurvePoint || drag == Drag.Pan)) { EndDrag(); ev.Use(); }
             else if (ev.type == EventType.ScrollWheel && inside)
             {
                 FromTop(local, m, out double wx, out double wy);
@@ -362,8 +376,12 @@ namespace LaserEdit
             if (target.Kind == WingKind.ControlSurface && !work.Curved)
             {
                 PivotSpan(out double x0, out double x1);
-                cv.Line(Top(local, x0 - 0.1, work.PivotY), Top(local, x1 + 0.1, work.PivotY), HandleDim, 1.5f);
+                cv.Line(Top(local, x0 - 0.1, work.PivotYAt(x0 - 0.1)), Top(local, x1 + 0.1, work.PivotYAt(x1 + 0.1)), HandleDim, 1.5f);
                 cv.Box(PivotHandle(local), 9, Handle, drag == Drag.Pivot);
+                // the turning box: a hollow square
+                var ah = PivotAngleHandle(local);
+                cv.Box(ah, 11, Handle, drag == Drag.PivotAngle);
+                cv.Box(ah, 5, Paper, false);
             }
             for (int i = 0; i < WingShape.N; i++)
             {
@@ -450,7 +468,8 @@ namespace LaserEdit
             else DrawAlongSide(cv, local, zs, ink);
             if (target.Kind == WingKind.ControlSurface && SectionView && !work.Curved)
             {
-                var p = Side(local, work.PivotY, 0, zs);
+                double sx = vk == 3 ? (work.X[3] + work.X[0]) / 2 : (work.X[1] + work.X[2]) / 2;
+                var p = Side(local, work.PivotYAt(sx), 0, zs);
                 cv.Line(p + new Vector2(-5, -5), p + new Vector2(5, 5), Handle, 1.5f); cv.Line(p + new Vector2(-5, 5), p + new Vector2(5, -5), Handle, 1.5f);
             }
             foreach (int i in handles)
@@ -606,10 +625,21 @@ namespace LaserEdit
             for (int i = 0; i < WingShape.N; i++) { x0 = Math.Min(x0, work.X[i]); x1 = Math.Max(x1, work.X[i]); }
         }
 
-        Vector2 PivotHandle(Rect local)
+        double PivotHandleX()
         {
             PivotSpan(out double x0, out double x1);
-            return Top(local, x1 + 0.1 + 12 / scale, work.PivotY);
+            return x1 + 0.1 + 12 / scale;
+        }
+
+        /// <summary>The box that moves the pivot line (past the tip end).</summary>
+        Vector2 PivotHandle(Rect local) { double x = PivotHandleX(); return Top(local, x, work.PivotYAt(x)); }
+
+        /// <summary>The box that turns it (past the root end).</summary>
+        Vector2 PivotAngleHandle(Rect local)
+        {
+            PivotSpan(out double x0, out double x1);
+            double x = x0 - 0.1 - 12 / scale;
+            return Top(local, x, work.PivotYAt(x));
         }
 
         /// <summary>Side k moved inward by its edge width, as segments (x0, y0, x1, y1).</summary>
@@ -681,6 +711,11 @@ namespace LaserEdit
                 if (GUILayout.Button(">", GUILayout.Width(24))) StepEdge(k, 1);
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
+                // the side's thickness: both its corners (and a curved side's middle) set to one value
+                var ids = work.Curved && k == 1 ? new[] { 1, -2, 2 } : new[] { k, (k + 1) % WingShape.N };
+                double mean = 0;
+                foreach (int id in ids) mean += GetT(work, id) / ids.Length;
+                Value("Thickness", "se_st", mean, v => { var c = work.Clone(); foreach (int id in ids) SetT(c, id, v); return c; }, "m");
                 if (work.Edge[k] != EdgeProfile.None)
                     Value("Width", "se_ew", work.EdgeWidth[k], v => { var c = work.Clone(); c.EdgeWidth[k] = Math.Max(0, v); return c; }, "m");
                 GUILayout.Label(EdgeHint(work.Edge[k]), Style.Hint, GUILayout.Width(PanelW));
@@ -708,7 +743,8 @@ namespace LaserEdit
             {
                 GUILayout.Label("Pivot", Style.Section);
                 Value("Chord (y)", "se_pv", work.PivotY, v => { var c = work.Clone(); c.PivotY = v; return c; }, "m");
-                GUILayout.Label("The surface turns about this line, parallel to the span.", Style.Hint, GUILayout.Width(PanelW));
+                Value("Angle", "se_pa", work.PivotAngle, v => { var c = work.Clone(); c.PivotAngle = v; return c; }, "°");
+                GUILayout.Label("The surface turns about this line. Chord: where it crosses the root's line (x = 0); angle: from the span, positive towards the nose. Drag the solid box to move it, the hollow one to turn it.", Style.Hint, GUILayout.Width(PanelW));
             }
 
             GUILayout.Label(target.TextureSwitch ? "Textures" : "Colour", Style.Section);

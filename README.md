@@ -109,6 +109,9 @@ Stock models, at LaserEdit's own planet, altitude and speed rather than the part
   share the prefab's). The control surface's `ModuleControlSurface` turns `LaserEdit_ctrl`, placed on the pivot line.
 - **Attaching**: `node_attach` points −x, so radial attachment points the span (+x) out of the surface and the chord
   (+y) along the parent's up; lift is along z (the part transform, `ModuleLiftingSurface` default).
+- **Pivot** (flat control surface): `PivotY` where the line crosses x = 0 and `PivotAngle` (degrees from the span,
+  ±80°; saved as `|pivotY,angle`, the angle left out when 0, so older craft load). `LaserEdit_hinge` sits at
+  (0, PivotY) turned by the angle about z; the editor's turning box rotates it about the middle of the part's span.
 - **Mirror symmetry**: the editor turns a mirrored counterpart 180° about its chord axis (upside down);
   `OnWillBeMirrored` sets the counterpart's `mirrored` so its mesh is built flipped (only for the selected part's own
   counterparts: the editor also calls it on children of mirrored parts).

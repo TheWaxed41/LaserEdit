@@ -33,6 +33,13 @@ namespace LaserEdit.Core
         public readonly double[] EdgeWidth = new double[N];
         /// <summary>Control surfaces: the pivot line, parallel to the span (x) axis at this chord position.</summary>
         public double PivotY;
+        /// <summary>Control surfaces: the pivot line's angle from the span axis, degrees (positive turns it towards the
+        /// nose as it goes out); it crosses x = 0 at PivotY.</summary>
+        public double PivotAngle;
+        public const double MaxPivotAngle = 80;
+
+        /// <summary>Where the pivot line is (its chord position) at span position x.</summary>
+        public double PivotYAt(double x) => PivotY + x * Math.Tan(PivotAngle * Math.PI / 180);
 
         /// <summary>
         /// A curved part: two straight sides meeting at corner 0 (side 0 to corner 1, side 3 from corner 3), and a curve
@@ -154,7 +161,7 @@ namespace LaserEdit.Core
         {
             Array.Copy(X, s.X, N); Array.Copy(Y, s.Y, N); Array.Copy(T, s.T, N);
             Array.Copy(Edge, s.Edge, N); Array.Copy(EdgeWidth, s.EdgeWidth, N);
-            s.PivotY = PivotY;
+            s.PivotY = PivotY; s.PivotAngle = PivotAngle;
             s.Curved = Curved; s.CX = CX; s.CY = CY; s.CT = CT; s.Hinge = Hinge;
         }
 
@@ -349,6 +356,7 @@ namespace LaserEdit.Core
                 if (EdgeWidth[k] < 0 || EdgeWidth[k] > MaxSide) return "Edge width out of range";
             }
             if (zero > 1) return "Only one side can have zero length";
+            if (double.IsNaN(PivotAngle) || Math.Abs(PivotAngle) > MaxPivotAngle + 1e-9) return $"The pivot's angle must be within {MaxPivotAngle}°";
             if (Area() < 1e-4) return "The shape has no area";
             // Convex: every turn the same way (zero-length sides skipped).
             int sign = 0;
@@ -414,6 +422,7 @@ namespace LaserEdit.Core
             sb.Append('|');
             for (int i = 0; i < N; i++) { if (i > 0) sb.Append(';'); sb.Append(Edge[i]).Append(',').Append(F(EdgeWidth[i])); }
             sb.Append('|').Append(F(PivotY));
+            if (PivotAngle != 0) sb.Append(',').Append(F(PivotAngle));
             if (Curved) sb.Append('|').Append(F(CX)).Append(',').Append(F(CY)).Append(',').Append(F(CT)).Append(',').Append(Hinge);
             return sb.ToString();
         }
@@ -440,7 +449,11 @@ namespace LaserEdit.Core
                 if (e.Length != 2 || !P(e[1], out s.EdgeWidth[i])) return false;
                 try { s.Edge[i] = (EdgeProfile)Enum.Parse(typeof(EdgeProfile), e[0], true); } catch { return false; }
             }
-            if (parts.Length > 2 && !P(parts[2], out s.PivotY)) return false;
+            if (parts.Length > 2)
+            {
+                var pv = parts[2].Split(',');
+                if (!P(pv[0], out s.PivotY) || (pv.Length > 1 && !P(pv[1], out s.PivotAngle)) || pv.Length > 2) return false;
+            }
             if (parts.Length > 3)
             {
                 var c = parts[3].Split(',');

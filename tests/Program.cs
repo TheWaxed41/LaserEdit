@@ -359,6 +359,11 @@ static class Program
 
     static void CurvedTests()
     {
+        var pc = WingShape.Default(WingKind.ControlSurface); pc.PivotAngle = 12.5;
+        Check(WingShape.TryParse(pc.Serialize(), out var pb) && pb.PivotAngle == 12.5 && Near(pb.PivotY, pc.PivotY, 1e-5), "pivot angle saved");
+        Check(WingShape.TryParse(WingShape.Default(WingKind.ControlSurface).Serialize(), out var p0) && p0.PivotAngle == 0, "no angle: 0 (and 0.6 craft load)");
+        Check(Near(pc.PivotYAt(1), pc.PivotY + Math.Tan(12.5 * Math.PI / 180)), "pivot line at an angle");
+        pc.PivotAngle = 85; Check(pc.Problem() != null, "pivot angle limit");
         foreach (WingKind k in Enum.GetValues(typeof(WingKind)))
         {
             var s = WingShape.DefaultCurved(k);
