@@ -1,5 +1,11 @@
 # LaserEdit changelog
 
+## 0.6.3
+
+- The flat control surface's pivot line has a node at each end of the part (hollow boxes); drag either up or down to
+  move and angle the line (it turns about the other node). The values column gives where the line crosses the
+  root and tip ends instead of a chord position and an angle.
+
 ## 0.6.2
 
 - Shape window: a picked side has a Thickness value; typing one sets both its corners (and a curved side's middle).
