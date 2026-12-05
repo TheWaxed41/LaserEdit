@@ -68,6 +68,9 @@ and `KSP.log` says so (`[LaserEdit]` lines).
 - **Frames.** In the editor a part's transform is a child of its parent part's (`Part.setParent`), so "relative to
   the parent part" is the parent's transform; "relative to the craft" is the root part's. The root part itself is
   shown in the hangar's axes.
+- **Surface attachment toggle** (hotkey, default T): flips the held part's `attachRules.srfAttach`, as Editor
+  Extensions Redux did; the editor reads it when deciding where the part can stick. Straighten is Shift+T (settings
+  saved before 0.6.4 with Straighten on T are moved on load).
 - **Input.** While the mouse is over the window the editor's clicks are locked; while a field has the keyboard, the
   editor's keys are (WASD would turn the selected part). Hotkeys don't fire then, nor when the stock snap key
   wouldn't (`EDITOR_SYM_SNAP_UI` locked).
