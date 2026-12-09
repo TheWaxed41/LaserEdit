@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'LaserEdit'
-REPO = 'waxedlightlyweatheredcutcopperstair001/LaserEdit'
+REPO = 'TheWaxed41/LaserEdit'
 UNSHIPPED = {'tools/release.py', 'README.md'}   # changes after a tag that don't change the released mod
 
 
